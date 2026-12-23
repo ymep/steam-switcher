@@ -135,70 +135,17 @@ function contentHtml(ctx) {
 
     <div class="settings-card" id="settings-accounts-card">
       <div class="settings-card-head">
-        <div class="settings-card-title">${esc(t('Аккаунты'))}</div>
+        <div class="settings-card-title">${esc(t("Кастомизация"))}</div>
       </div>
       <div class="settings-card-body">
         <div class="setting-row">
           <div class="setting-info">
-            <div class="setting-title">${esc(t('Кастомизация интерфейса'))}</div>
-            <div class="setting-desc">${esc(t('Цвета, иконки, даты и оформление каждого столбца'))}</div>
+            <div class="setting-title">${esc(t("Кастомизация интерфейса"))}</div>
+            <div class="setting-desc">${esc(t("Цвета, иконки, даты, флаги, порядок столбцов и оформление каждого элемента"))}</div>
           </div>
           <div class="setting-control">
-            <button class="btn btn-sm btn-secondary" type="button" data-settings-action="open-customize">${icon('sparkle', 14)} ${esc(t('Настроить'))}</button>
+            <button class="btn btn-sm btn-secondary" type="button" data-settings-action="open-customize">${icon("sparkle", 14)} ${esc(t("Настроить"))}</button>
           </div>
-        </div>
-        <div class="setting-row">
-          <div class="setting-info">
-            <div class="setting-title">${esc(t('Показывать аватары'))}</div>
-            <div class="setting-desc">${esc(t('Скрыть аватарки, оставить только ники и логины'))}</div>
-          </div>
-          <div class="setting-control">${toggleButton('showAvatars', settings.showAvatars !== false, t('Показывать аватары'))}</div>
-        </div>
-        <div class="setting-row">
-          <div class="setting-info">
-            <div class="setting-title">${esc(t('Показывать логин под ником'))}</div>
-            <div class="setting-desc">${esc(t('Компактнее: только отображаемое имя'))}</div>
-          </div>
-          <div class="setting-control">${toggleButton('showLogin', settings.showLogin !== false, t('Показывать логин под ником'))}</div>
-        </div>
-        <div class="setting-row">
-          <div class="setting-info">
-            <div class="setting-title">${esc(t('Компактные строки'))}</div>
-            <div class="setting-desc">${esc(t('Меньше высоты строки и размера аватара'))}</div>
-          </div>
-          <div class="setting-control">${toggleButton('compactRows', Boolean(settings.compactRows), t('Компактные строки'))}</div>
-        </div>
-        <div class="setting-row align-start">
-          <div class="setting-info">
-            <div class="setting-title">${esc(t('Страна в списке'))}</div>
-            <div class="setting-desc">${esc(t('Флаг и буквенный код вместо полного названия'))}</div>
-          </div>
-          <div class="setting-control">
-            <div class="segmented" role="group" aria-label="${esc(t('Страна в списке'))}">
-              ${[['flag-code', 'Флаг + код'], ['code', 'Код'], ['flag', 'Флаг'], ['name', 'Название']].map(([value, label]) => `<button class="seg-btn ${(settings.countryDisplay || 'flag-code') === value ? 'active' : ''}" type="button" data-country-display="${value}">${esc(t(label))}</button>`).join('')}
-            </div>
-          </div>
-        </div>
-        <div class="setting-row align-start">
-          <div class="setting-info">
-            <div class="setting-title">${esc(t('VAC в списке'))}</div>
-            <div class="setting-desc">${esc(t('Показывать только баны (VAC Live / VAC Ban), все статусы или скрыть колонку'))}</div>
-          </div>
-          <div class="setting-control">
-            <div class="segmented" role="group" aria-label="${esc(t('VAC в списке'))}">
-              <button class="seg-btn ${(settings.vacDisplay || 'live') === 'live' ? 'active' : ''}" type="button" data-vac-display="live">${esc(t('Только баны'))}</button>
-              <button class="seg-btn ${settings.vacDisplay === 'all' ? 'active' : ''}" type="button" data-vac-display="all">${esc(t('Все статусы'))}</button>
-              <button class="seg-btn ${settings.vacDisplay === 'off' ? 'active' : ''}" type="button" data-vac-display="off">${esc(t('Скрыть'))}</button>
-            </div>
-          </div>
-        </div>
-        <div class="setting-row align-start">
-          <div class="setting-info">
-            <div class="setting-title">${esc(t('Колонки'))}</div>
-            <div class="setting-desc">${esc(t('Какие столбцы показывать в таблице'))}</div>
-            <div class="setting-desc">${esc(t('Ширину столбцов меняйте перетаскиванием разделителей в шапке таблицы'))}</div>
-          </div>
-          <div class="setting-control column-toggles">${columnTogglesHtml(settings)}</div>
         </div>
       </div>
     </div>

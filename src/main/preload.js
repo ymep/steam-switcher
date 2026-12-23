@@ -70,6 +70,9 @@ contextBridge.exposeInMainWorld('switcher', {
     resize: (height) => invoke('tray:resize', { height }),
     hide: () => invoke('tray:hide'),
   },
+  splash: {
+    close: () => invoke('splash:close'),
+  },
   events: {
     onDataChanged: (callback) => subscribe('data:changed', callback),
     onTrayRefresh: (callback) => subscribe('tray:refresh', callback),

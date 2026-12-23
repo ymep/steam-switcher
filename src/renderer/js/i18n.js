@@ -582,6 +582,23 @@ const EN = {
   "Обновить данные из Steam": "Refresh data from Steam",
   "Обновление данных из Steam запущено": "Steam data refresh started",
   "Профили, аватары, VAC Ban и VAC Live": "Profiles, avatars, VAC Ban and VAC Live",
+  "Кастомизация": "Customization",
+  "Цвета, иконки, даты, флаги, порядок столбцов и оформление каждого элемента": "Colors, icons, dates, flags, column order and styling for every element",
+  "Дата и дни": "Date & days",
+  "Порядок даты": "Date order",
+  "День-месяц-год, месяц-день-год или год-месяц-день": "Day-month-year, month-day-year or year-month-day",
+  "ДД.ММ.ГГГГ": "DD.MM.YYYY",
+  "ММ/ДД/ГГГГ": "MM/DD/YYYY",
+  "ГГГГ-ММ-ДД": "YYYY-MM-DD",
+  "Разделитель даты": "Date separator",
+  "Точка, слэш, дефис, пробел или свой разделитель": "Dot, slash, hyphen, space or a custom separator",
+  "Пробел": "Space",
+  "Свой разделитель": "Custom separator",
+  "Формат дней": "Days format",
+  "Компактный вид (1d 1h 50m) или полностью (1 day 1 hour 50 minutes)": "Compact (1d 1h 50m) or full (1 day 1 hour 50 minutes)",
+  "осталось 3 дн.": "3d left",
+  "Перетаскивайте части за ручку или за текст, чтобы менять их порядок и переносить дату с текстом на другую строку.": "Drag parts by the handle or by the text to reorder them and move the date and text to another line.",
+  "Порядок столбцов меняется перетаскиванием заголовков в таблице: схватите заголовок за текст и перетащите на нужное место.": "Change column order by dragging headers in the table: grab a header by its text and drop it in the right place.",
 };
 
 const MAIN_PATTERNS = [

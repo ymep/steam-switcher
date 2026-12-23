@@ -22,6 +22,9 @@ export const DEFAULT_CUSTOMIZE = Object.freeze({
   vacLiveText: '',
   vacBanText: '',
   vacPartOrder: ['icon', 'label', 'date', 'days'],
+  vacDateOrder: 'dmy',
+  vacDateSeparator: '.',
+  vacDaysStyle: 'left',
   vacColor: '',
   vacCleanColor: '',
   countryCodeColor: '',
@@ -284,18 +287,83 @@ function filteredAccounts(ctx) {
   return sortAccounts(list);
 }
 
-function shortDate(value) {
-  const date = new Date(value);
-  if (!value || Number.isNaN(date.getTime())) return '';
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()}`;
+function pluralRu(n, one, few, many) {
+  const abs = Math.abs(Number(n) || 0) % 100;
+  const last = abs % 10;
+  if (abs > 10 && abs < 20) return many;
+  if (last > 1 && last < 5) return few;
+  if (last === 1) return one;
+  return many;
 }
 
-function vacDaysText(until, nowMs = Date.now()) {
+function shortDate(value, custom = null) {
+  const date = new Date(value);
+  if (!value || Number.isNaN(date.getTime())) return "";
+  const cfg = custom || DEFAULT_CUSTOMIZE;
+  const pad = (n) => String(n).padStart(2, "0");
+  const dd = pad(date.getDate());
+  const mm = pad(date.getMonth() + 1);
+  const yyyy = String(date.getFullYear());
+  const rawSep = cfg.vacDateSeparator;
+  const separator = rawSep === undefined || rawSep === "" ? "." : String(rawSep);
+  const order = cfg.vacDateOrder || "dmy";
+  let parts;
+  if (order === "mdy") parts = [mm, dd, yyyy];
+  else if (order === "ymd") parts = [yyyy, mm, dd];
+  else parts = [dd, mm, yyyy];
+  return parts.join(separator);
+}
+
+function vacDurationParts(until, nowMs = Date.now()) {
   const ms = Date.parse(until || "");
-  if (!Number.isFinite(ms)) return "";
-  const days = Math.max(0, Math.ceil((ms - nowMs) / 86400000));
-  return t("осталось {n} дн.", { n: days });
+  if (!Number.isFinite(ms)) return null;
+  const totalMinutes = Math.max(0, Math.ceil((ms - nowMs) / 60000));
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const minutes = totalMinutes % 60;
+  return { days, hours, minutes };
+}
+
+function vacDaysText(until, nowMs = Date.now(), custom = null) {
+  const parts = vacDurationParts(until, nowMs);
+  if (!parts) return "";
+  const cfg = custom || DEFAULT_CUSTOMIZE;
+  const style = cfg.vacDaysStyle || "left";
+  const en = getLang() === "en";
+  if (style === "compact") {
+    const u = en ? ["d", "h", "m"] : ["д", "ч", "м"];
+    const out = [];
+    if (parts.days) out.push(`${parts.days}${u[0]}`);
+    if (parts.hours) out.push(`${parts.hours}${u[1]}`);
+    if (parts.minutes || !out.length) out.push(`${parts.minutes}${u[2]}`);
+    return out.join(" ");
+  }
+  if (style === "full") {
+    const out = [];
+    if (en) {
+      if (parts.days) out.push(`${parts.days} ${parts.days === 1 ? "day" : "days"}`);
+      if (parts.hours) out.push(`${parts.hours} ${parts.hours === 1 ? "hour" : "hours"}`);
+      if (parts.minutes || !out.length) out.push(`${parts.minutes} ${parts.minutes === 1 ? "minute" : "minutes"}`);
+    } else {
+      if (parts.days) out.push(`${parts.days} ${pluralRu(parts.days, "день", "дня", "дней")}`);
+      if (parts.hours) out.push(`${parts.hours} ${pluralRu(parts.hours, "час", "часа", "часов")}`);
+      if (parts.minutes || !out.length) out.push(`${parts.minutes} ${pluralRu(parts.minutes, "минута", "минуты", "минут")}`);
+    }
+    return out.join(" ");
+  }
+  // Стиль по умолчанию: «осталось 30 дн. 5 ч 10 мин.» / «30d 5h 10m left».
+  if (en) {
+    const out = [];
+    if (parts.days) out.push(`${parts.days}d`);
+    if (parts.hours) out.push(`${parts.hours}h`);
+    if (parts.minutes || !out.length) out.push(`${parts.minutes}m`);
+    return `${out.join(" ")} left`;
+  }
+  const out = [];
+  if (parts.days) out.push(`${parts.days} дн.`);
+  if (parts.hours) out.push(`${parts.hours} ч`);
+  if (parts.minutes || !out.length) out.push(`${parts.minutes} мин.`);
+  return `осталось ${out.join(" ")}`;
 }
 
 function vacBadgeHtml({ tone, label, dateText = "", daysText = "", title, size = 11, custom = null }) {
@@ -374,8 +442,8 @@ export function vacBadges(account, size = 11, mode = "live", custom = null, nowM
   const live = account.vacLive === true;
   const banned = account.vacBanned === true;
   const until = account.vacUntil || account.profile?.vacUntil || account.profile?.vacBanEnd || "";
-  const checkedShort = shortDate(checked);
-  const untilShort = shortDate(until);
+  const checkedShort = shortDate(checked, cfg);
+  const untilShort = shortDate(until, cfg);
   const checkedFull = formatDate(checked, true);
   const untilFull = formatDate(until, true);
   const titleFor = (label) => {
@@ -389,7 +457,7 @@ export function vacBadges(account, size = 11, mode = "live", custom = null, nowM
     if (untilShort) return `${t("до")} ${untilShort}`;
     return withCheckedFallback ? checkedShort : "";
   };
-  const daysFor = () => (cfg.vacShowDays && until ? vacDaysText(until, nowMs) : "");
+  const daysFor = () => (cfg.vacShowDays && until ? vacDaysText(until, nowMs, cfg) : "");
 
   if (mode === "all") {
     if ((account.vacBanned === null || account.vacBanned === undefined)
@@ -442,6 +510,17 @@ function orderedColumnKeys(ctx) {
 /*  Таблица                                                                   */
 /* -------------------------------------------------------------------------- */
 
+function securityTagsHtml(account, cfg) {
+  const secColor = (color) => (color ? ` style="color:${esc(color)}"` : "");
+  const security = [];
+  const secLabel = cfg.securityLabels || !cfg.securityIcons;
+  if (account.guardReady) security.push(`<span class="security-tag guard" title="Steam Guard"${secColor(cfg.securityGuardColor)}>${cfg.securityIcons ? icon("shield-check", 12) : ""}${secLabel ? "<span>Guard</span>" : ""}</span>`);
+  if (account.hasIdentitySecret) security.push(`<span class="security-tag sda" title="SDA"${secColor(cfg.securitySdaColor)}><span>SDA</span></span>`);
+  if (account.has2FaField) security.push(`<span class="security-tag twofa" title="2FA"${secColor(cfg.securityTwofaColor)}><span>2FA</span></span>`);
+  if (!security.length) security.push(`<span class="security-tag none"${secColor(cfg.securityNoneColor)}>${cfg.securityIcons ? icon("shield", 12) : ""}${secLabel ? `<span>${esc(t("Нет Guard"))}</span>` : ""}</span>`);
+  return security.join("");
+}
+
 function rowHtml(ctx, account) {
   const { state } = ctx;
   const settings = state.settings || {};
@@ -452,14 +531,7 @@ function rowHtml(ctx, account) {
   const activeNow = Boolean(account.isCurrent && running);
   const showAvatars = settings.showAvatars !== false;
   const showLogin = settings.showLogin !== false;
-
-  const secColor = (color) => (color ? ` style="color:${esc(color)}"` : "");
-  const security = [];
-  const secLabel = cfg.securityLabels || !cfg.securityIcons;
-  if (account.guardReady) security.push(`<span class="security-tag guard" title="Steam Guard"${secColor(cfg.securityGuardColor)}>${cfg.securityIcons ? icon("shield-check", 12) : ""}${secLabel ? "<span>Guard</span>" : ""}</span>`);
-  if (account.hasIdentitySecret) security.push(`<span class="security-tag sda" title="SDA"${secColor(cfg.securitySdaColor)}><span>SDA</span></span>`);
-  if (account.has2FaField) security.push(`<span class="security-tag twofa" title="2FA"${secColor(cfg.securityTwofaColor)}><span>2FA</span></span>`);
-  if (!security.length) security.push(`<span class="security-tag none"${secColor(cfg.securityNoneColor)}>${cfg.securityIcons ? icon("shield", 12) : ""}${secLabel ? `<span>${esc(t("Нет Guard"))}</span>` : ""}</span>`);
+  const security = securityTagsHtml(account, cfg);
 
   const source = primarySource(account);
   const sourceStyle = cfg.sourceColor ? ` style="color:${esc(cfg.sourceColor)}"` : "";
@@ -477,7 +549,7 @@ function rowHtml(ctx, account) {
   for (const key of orderedColumnKeys(ctx)) {
     if (key === "steamId") cells.push(`<td class="col-steamid"><div class="cell-text">${account.steamId64 ? esc(account.steamId64) : "—"}</div></td>`);
     else if (key === "email") cells.push(`<td class="col-email"><div class="cell-text ${account.email ? "" : "empty"}" title="${esc(account.email || "")}">${account.email ? esc(account.email) : "—"}</div></td>`);
-    else if (key === "security") cells.push(`<td class="col-security"><div class="security-tags">${security.join("")}</div></td>`);
+    else if (key === "security") cells.push(`<td class="col-security"><div class="security-tags">${security}</div></td>`);
     else if (key === "vac") cells.push(`<td class="col-vac"><div class="badges">${vacBadges(account, 11, settings.vacDisplay || "live", cfg)}</div></td>`);
     else if (key === "source") cells.push(`<td class="col-source">${sourceHtml}</td>`);
     else if (key === "country") cells.push(`<td class="col-country">${countryCellHtml(account, settings.countryDisplay || "flag-code", cfg)}</td>`);
@@ -531,6 +603,54 @@ function rowHtml(ctx, account) {
         <div class="row-actions">${actionBtn}</div>
       </td>
     </tr>`;
+}
+
+export function customizePreviewHtml(settings, tab = "general", nowMs = Date.now()) {
+  const cfg = customizeOf(settings || {});
+  const liveSample = {
+    id: "preview-live", login: "sample_live", persona: "Sample Live", accountUsername: "Sample Live",
+    country: "Canada", guardReady: true, hasIdentitySecret: true, has2FaField: false,
+    profileCheckedAt: new Date(nowMs - 3600000).toISOString(), vacLive: true, vacBanned: true,
+    vacUntil: new Date(nowMs + 30 * 86400000).toISOString(), sources: ["steam"],
+  };
+  const banSample = {
+    ...liveSample, id: "preview-ban", login: "sample_ban", persona: "Sample Ban",
+    vacLive: false, vacBanned: true, vacUntil: new Date(nowMs + 3 * 86400000).toISOString(),
+    hasIdentitySecret: false, has2FaField: true,
+  };
+  if (tab === "vac") {
+    const cleanSample = { ...liveSample, vacLive: false, vacBanned: false, vacUntil: "" };
+    const badges = [vacBadges(liveSample, 11, "live", cfg, nowMs), vacBadges(banSample, 11, "live", cfg, nowMs)];
+    if ((settings?.vacDisplay || "live") === "all") badges.push(vacBadges(cleanSample, 11, "all", cfg, nowMs));
+    return `<span class="preview-badges">${badges.join("")}</span>`;
+  }
+  if (tab === "security") {
+    return `<span class="preview-badges"><span class="security-tags">${securityTagsHtml({ guardReady: true, hasIdentitySecret: true, has2FaField: true }, cfg)}</span><span class="security-tags">${securityTagsHtml({}, cfg)}</span></span>`;
+  }
+  if (tab === "country") {
+    const mode = settings?.countryDisplay || "flag-code";
+    const cell = countryCellHtml({ country: "Canada" }, mode, cfg);
+    const under = cfg.flagPlacement === "under-avatar" ? countryUnderAvatarHtml({ country: "Canada" }, mode, cfg) : "";
+    return `<span class="preview-country">${cell}${under ? `<span class="preview-under">${under}</span>` : ""}</span>`;
+  }
+  if (tab === "actions") {
+    const styleMode = cfg.actionsStyle || "both";
+    const loginLabel = t("Войти");
+    const activeLabel = t("В Steam");
+    const inner = styleMode === "icon" ? icon("login", 13) : styleMode === "text" ? esc(loginLabel) : `${icon("login", 13)} ${esc(loginLabel)}`;
+    const activeInner = styleMode === "icon" ? icon("check", 13) : styleMode === "text" ? esc(activeLabel) : `${icon("check", 13)} ${esc(activeLabel)}`;
+    const actStyle = cfg.actionsColor ? ` style="--act-color:${esc(cfg.actionsColor)};--act-text:${actionTextColor(cfg.actionsColor)}"` : "";
+    return `<span class="preview-actions"><button class="btn btn-xs btn-primary btn-switch style-${esc(styleMode)}${cfg.actionsColor ? " has-custom" : ""}" type="button" tabindex="-1"${actStyle}>${inner}</button><button class="btn btn-xs btn-switch current style-${esc(styleMode)}" type="button" tabindex="-1">${activeInner}</button></span>`;
+  }
+  if (tab === "columns") {
+    const cols = orderedColumnKeys({ state: { settings: settings || {} } });
+    const labels = { steamId: "Steam ID", email: "Email", security: "Безопасность", vac: "VAC", source: "Источник", country: "Страна" };
+    const all = ["Аккаунт", ...cols.map((key) => labels[key] || key), "Действия"];
+    return `<span class="preview-columns">${all.map((label, index) => `<span class="preview-col-chip ${index === 0 || index === all.length - 1 ? "fixed" : ""}">${esc(t(label))}</span>`).join("")}</span>`;
+  }
+  const previewSettings = { ...(settings || {}), visibleColumns: ["security", "vac", "country"] };
+  const fakeCtx = { state: { settings: previewSettings, selection: new Set(), steam: { running: false, current: null }, accounts: [] } };
+  return `<div class="preview-row-wrap"><table class="accounts-table preview-table"><tbody>${rowHtml(fakeCtx, liveSample)}${rowHtml(fakeCtx, banSample)}</tbody></table></div>`;
 }
 
 function emptyNoAccountsHtml() {
@@ -941,6 +1061,71 @@ function startColumnResize(ctx, handle, downEvent) {
   window.addEventListener('pointercancel', onUp);
 }
 
+function startColumnReorder(ctx, th, downEvent) {
+  const table = th.closest("table.accounts-table");
+  const key = th.dataset.col;
+  const movable = COLUMN_DEFS.map((column) => column.key);
+  if (!table || !movable.includes(key)) return;
+  const ths = movable.map((k) => table.querySelector(`thead th[data-col="${k}"]`)).filter(Boolean);
+  if (ths.length < 2) return;
+  const startX = downEvent.clientX;
+  let moved = false;
+  let lastTarget = null;
+  let lastPlace = "before";
+  const clearMarkers = () => {
+    for (const el of ths) el.classList.remove("col-drop-before", "col-drop-after");
+  };
+  const onMove = (ev) => {
+    if (!moved && Math.abs(ev.clientX - startX) < 5) return;
+    moved = true;
+    clearMarkers();
+    const first = ths[0].getBoundingClientRect();
+    const last = ths[ths.length - 1].getBoundingClientRect();
+    let target = null;
+    let place = "before";
+    if (ev.clientX <= first.left) {
+      target = ths[0];
+      place = "before";
+    } else if (ev.clientX >= last.right) {
+      target = ths[ths.length - 1];
+      place = "after";
+    } else {
+      for (const el of ths) {
+        if (el === th) continue;
+        const rect = el.getBoundingClientRect();
+        if (ev.clientX >= rect.left && ev.clientX <= rect.right) {
+          target = el;
+          place = ev.clientX < rect.left + rect.width / 2 ? "before" : "after";
+          break;
+        }
+      }
+    }
+    lastTarget = target;
+    lastPlace = place;
+    if (target && target !== th) target.classList.add(place === "before" ? "col-drop-before" : "col-drop-after");
+  };
+  const onUp = () => {
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+    window.removeEventListener("pointercancel", onUp);
+    th.classList.remove("col-dragging");
+    document.body.classList.remove("col-reordering");
+    clearMarkers();
+    if (!moved || !lastTarget || lastTarget === th) return;
+    const current = columnOrderOf(ctx.state.settings || {});
+    const next = current.filter((k) => k !== key);
+    const idx = next.indexOf(lastTarget.dataset.col);
+    if (idx < 0) return;
+    next.splice(idx + (lastPlace === "after" ? 1 : 0), 0, key);
+    if (next.join(",") !== current.join(",")) ctx.setSetting({ columnOrder: next });
+  };
+  th.classList.add("col-dragging");
+  document.body.classList.add("col-reordering");
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+  window.addEventListener("pointercancel", onUp);
+}
+
 function mount(ctx) {
   renderList(ctx);
   const view = document.getElementById('view');
@@ -1050,9 +1235,18 @@ function mount(ctx) {
   };
 
   const onPointerDown = (event) => {
+    if (event.button !== 0) return;
     const handle = event.target.closest?.('.col-resizer');
-    if (!handle || event.button !== 0) return;
-    startColumnResize(ctx, handle, event);
+    if (handle) {
+      startColumnResize(ctx, handle, event);
+      return;
+    }
+    const th = event.target.closest?.('thead th[data-col]');
+    if (!th) return;
+    const key = th.dataset.col;
+    if (key === 'account' || key === 'actions') return;
+    event.preventDefault();
+    startColumnReorder(ctx, th, event);
   };
 
   const onDblClick = (event) => {

@@ -28,6 +28,8 @@ const CUSTOMIZE_COLOR_KEYS = [
 ];
 const ACTIONS_STYLES = new Set(['both', 'icon', 'text']);
 const FLAG_PLACEMENTS = new Set(['column', 'under-avatar', 'before-name', 'after-name', 'hidden']);
+const VAC_DATE_ORDERS = new Set(['dmy', 'mdy', 'ymd']);
+const VAC_DAYS_STYLES = new Set(['left', 'compact', 'full']);
 const VAC_PART_PARTS = ['icon', 'label', 'date', 'days'];
 const VAC_PART_TOKENS = [...VAC_PART_PARTS, 'break'];
 
@@ -47,6 +49,9 @@ const DEFAULT_CUSTOMIZE = Object.freeze({
   vacLiveText: '',
   vacBanText: '',
   vacPartOrder: ['icon', 'label', 'date', 'days'],
+  vacDateOrder: 'dmy',
+  vacDateSeparator: '.',
+  vacDaysStyle: 'left',
   vacColor: '',
   vacCleanColor: '',
   countryCodeColor: '',
@@ -195,6 +200,16 @@ function sanitizeCustomize(input, base = DEFAULT_CUSTOMIZE) {
   for (const key of ['vacLiveText', 'vacBanText']) {
     if (typeof source[key] === 'string') result[key] = cleanValue(source[key]).slice(0, 24);
   }
+  if (typeof source.vacDateOrder === 'string' && VAC_DATE_ORDERS.has(source.vacDateOrder)) {
+    result.vacDateOrder = source.vacDateOrder;
+  }
+  if (typeof source.vacDaysStyle === 'string' && VAC_DAYS_STYLES.has(source.vacDaysStyle)) {
+    result.vacDaysStyle = source.vacDaysStyle;
+  }
+  if (typeof source.vacDateSeparator === 'string') {
+    const raw = source.vacDateSeparator.replace(/[\u0000-\u001f]/g, '').slice(0, 3);
+    result.vacDateSeparator = raw || '.';
+  }
   result.vacPartOrder = sanitizeVacPartOrder(source.vacPartOrder !== undefined ? source.vacPartOrder : result.vacPartOrder);
   // Оставляем только известные ключи в стабильном порядке.
   const clean = {};
@@ -205,6 +220,9 @@ function sanitizeCustomize(input, base = DEFAULT_CUSTOMIZE) {
   clean.vacLiveText = cleanValue(result.vacLiveText).slice(0, 24);
   clean.vacBanText = cleanValue(result.vacBanText).slice(0, 24);
   clean.vacPartOrder = sanitizeVacPartOrder(result.vacPartOrder);
+  clean.vacDateOrder = VAC_DATE_ORDERS.has(result.vacDateOrder) ? result.vacDateOrder : DEFAULT_CUSTOMIZE.vacDateOrder;
+  clean.vacDateSeparator = String(result.vacDateSeparator ?? '.').replace(/[\u0000-\u001f]/g, '').slice(0, 3) || '.';
+  clean.vacDaysStyle = VAC_DAYS_STYLES.has(result.vacDaysStyle) ? result.vacDaysStyle : DEFAULT_CUSTOMIZE.vacDaysStyle;
   // Порядок как в DEFAULT_CUSTOMIZE.
   return Object.fromEntries(Object.keys(DEFAULT_CUSTOMIZE).map((key) => [key, clean[key]]));
 }

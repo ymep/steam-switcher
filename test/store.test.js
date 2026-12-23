@@ -212,10 +212,23 @@ test('настройки: раскладка строки — порядок с�
   assert.equal(custom.vacBanText, 'BAN!');
   assert.deepEqual(custom.vacPartOrder, ['date', 'break', 'label', 'days', 'icon']);
 
-  const invalid = sanitizeCustomize({ flagPlacement: 'weird', vacPartOrder: 'nope', vacLiveText: 'x'.repeat(40) }, custom);
+  const invalid = sanitizeCustomize({ flagPlacement: 'weird', vacPartOrder: 'nope', vacLiveText: 'x'.repeat(40), vacDateOrder: 'ymd', vacDateSeparator: ' / ', vacDaysStyle: 'compact' }, custom);
   assert.equal(invalid.flagPlacement, 'under-avatar', 'некорректное размещение флага игнорируется');
   assert.deepEqual(invalid.vacPartOrder, ['icon', 'label', 'date', 'days'], 'некорректный порядок частей сбрасывается на канонический');
   assert.equal(invalid.vacLiveText.length, 24, 'подпись ограничена 24 символами');
+  assert.equal(invalid.vacDateOrder, 'ymd');
+  assert.equal(invalid.vacDateSeparator, ' / ', 'свой разделитель даты сохраняется (до 3 символов)');
+  assert.equal(invalid.vacDaysStyle, 'compact');
+  const scalarSeparator = sanitizeCustomize({ vacDateSeparator: '   ' }, DEFAULT_CUSTOMIZE);
+  assert.equal(scalarSeparator.vacDateSeparator, '   ', 'разделитель из пробелов допустим');
+  const goodFormat = sanitizeCustomize({ vacDateOrder: 'mdy', vacDateSeparator: '/', vacDaysStyle: 'full' }, DEFAULT_CUSTOMIZE);
+  assert.equal(goodFormat.vacDateOrder, 'mdy');
+  assert.equal(goodFormat.vacDateSeparator, '/');
+  assert.equal(goodFormat.vacDaysStyle, 'full');
+  const fallbackFormat = sanitizeCustomize({ vacDateOrder: 'bad', vacDaysStyle: 'bad', vacDateSeparator: '' }, goodFormat);
+  assert.equal(fallbackFormat.vacDateOrder, 'mdy', 'некорректный порядок даты игнорируется');
+  assert.equal(fallbackFormat.vacDaysStyle, 'full', 'некорректный формат дней игнорируется');
+  assert.equal(fallbackFormat.vacDateSeparator, '.', 'пустой разделитель заменяется точкой');
   assert.deepEqual(sanitizeVacPartOrder(['break', 'icon', 'icon', 'bad']), ['break', 'icon', 'label', 'date', 'days']);
   assert.equal(sanitizeCustomize({ vacPartOrder: ['days', 'date', 'label', 'icon'] }, null).vacPartOrder.join(','), 'days,date,label,icon');
 

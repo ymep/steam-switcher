@@ -65,6 +65,7 @@ export function updateColorTrigger(trigger, value) {
   if (!trigger) return;
   const hex = normalizeHexColor(value) || '#3b82f6';
   trigger.dataset.value = hex;
+  trigger.style.setProperty('--swatch', hex);
   const swatch = trigger.querySelector('.color-swatch');
   if (swatch) swatch.style.setProperty('--swatch', hex);
   const code = trigger.querySelector('.accent-custom-code');
@@ -315,9 +316,8 @@ export function isColorPickerOpen() {
 export function colorTriggerHtml({ id = '', field, value, fallback = '#3b82f6', label = '', triggerLabel = '', className = '', codeAttr = '' }) {
   const hex = normalizeHexColor(value) || normalizeHexColor(fallback) || '#3b82f6';
   const attr = codeAttr ? ` ${codeAttr}` : '';
-  return `<button class="accent-custom color-trigger ${className}" ${id ? `id="${esc(id)}"` : ''} type="button" data-color-trigger="${esc(field)}" data-value="${esc(hex)}" aria-haspopup="dialog" aria-expanded="false" aria-label="${esc(label || triggerLabel || '')}" title="${esc(label || triggerLabel || '')}">
+  return `<button class="accent-custom color-trigger ${className}" ${id ? `id="${esc(id)}"` : ''} style="--swatch:${hex}" type="button" data-color-trigger="${esc(field)}" data-value="${esc(hex)}" aria-haspopup="dialog" aria-expanded="false" aria-label="${esc(label || triggerLabel || '')}" title="${esc(label || triggerLabel || '')}">
     <span class="color-swatch" style="--swatch:${hex}"></span>
     <span class="accent-custom-code"${attr}>${hex.toUpperCase()}</span>
-    <span class="accent-custom-label">${esc(triggerLabel || label || '')}</span>
   </button>`;
 }

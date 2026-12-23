@@ -292,6 +292,7 @@ function registerIpc(ctx) {
 
   handle('app:show-main', (_event, payload) => { ctx.showMain(payload && typeof payload.route === 'string' ? payload.route : ''); return true; });
   handle('app:quit', () => { ctx.quitApp(); return true; });
+  handle('splash:close', () => { ctx.closeSplash?.(); return true; });
 
   /* ------------------------------ Window controls ---------------------------- */
 

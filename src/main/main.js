@@ -91,6 +91,8 @@ if (!gotSingleInstanceLock) {
 
 let store = null;
 let mainWindow = null;
+let splashWindow = null;
+let splashShownAt = 0;
 let trayWindow = null;
 let tray = null;
 let isQuitting = false;
@@ -234,8 +236,65 @@ function getSteamStatus(options = {}) {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Главное окно                                                              */
+/*  Главное окно и окно запуска                                               */
 /* -------------------------------------------------------------------------- */
+
+function splashDisabled() {
+  return process.env.STEAM_SWITCHER_E2E === '1' || process.env.STEAM_SWITCHER_NO_SPLASH === '1';
+}
+
+function createSplashWindow() {
+  if (splashDisabled()) return;
+  splashShownAt = Date.now();
+  const settings = store?.settings || {};
+  const params = new URLSearchParams({
+    lang: settings.language === 'en' ? 'en' : 'ru',
+    theme: settings.theme || 'light',
+    themeColor: settings.themeColor || '',
+    accent: settings.accentColor || '#f48120',
+    version: app.getVersion(),
+  });
+  try {
+    splashWindow = new BrowserWindow({
+      width: 430,
+      height: 300,
+      frame: false,
+      resizable: false,
+      movable: true,
+      transparent: true,
+      backgroundColor: '#00000000',
+      show: true,
+      center: true,
+      alwaysOnTop: true,
+      skipTaskbar: true,
+      hasShadow: false,
+      title: 'Steam Switcher',
+      icon: iconPath('icon.ico'),
+      webPreferences: {
+        preload: path.join(__dirname, 'preload.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        spellcheck: false,
+      },
+    });
+    splashWindow.on('closed', () => { splashWindow = null; });
+    splashWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    splashWindow.webContents.on('will-navigate', (event, url) => {
+      if (splashWindow && url !== splashWindow.webContents.getURL()) event.preventDefault();
+    });
+    splashWindow.loadURL(`app://bundle/splash.html?${params.toString()}`).catch(() => {});
+  } catch {
+    splashWindow = null;
+  }
+}
+
+function closeSplashWindow() {
+  if (splashWindow && !splashWindow.isDestroyed()) {
+    try { splashWindow.close(); } catch { /* ignore */ }
+  }
+  splashWindow = null;
+}
 
 function createMainWindow() {
   mainWindow = new BrowserWindow({
@@ -260,9 +319,16 @@ function createMainWindow() {
   mainWindow.loadURL('app://bundle/index.html');
 
   mainWindow.once('ready-to-show', () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    mainWindow.show();
-    if (process.argv.includes('--dev')) mainWindow.webContents.openDevTools({ mode: 'detach' });
+    const reveal = () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      closeSplashWindow();
+      mainWindow.show();
+      if (process.argv.includes('--dev')) mainWindow.webContents.openDevTools({ mode: 'detach' });
+    };
+    const splashMinMs = Number(process.env.STEAM_SWITCHER_SPLASH_MS) > 0 ? Number(process.env.STEAM_SWITCHER_SPLASH_MS) : 1100;
+    const wait = splashWindow ? Math.max(0, splashMinMs - (Date.now() - splashShownAt)) : 0;
+    if (wait > 0) setTimeout(reveal, wait);
+    else reveal();
   });
 
   mainWindow.on('maximize', () => sendToWindow(mainWindow, 'window:maximized', true));
@@ -316,6 +382,7 @@ function sendToWindows(channel, payload) {
 
 function showMain(route = '') {
   hideTray();
+  closeSplashWindow();
   if (!mainWindow || mainWindow.isDestroyed()) {
     createMainWindow();
     return;
@@ -654,6 +721,7 @@ async function bootstrapApp() {
     clipboard,
     store,
     getMainWindow: () => mainWindow,
+    closeSplash: closeSplashWindow,
     getSteamStatus,
     invalidateSteam,
     broadcastData,
@@ -687,8 +755,9 @@ async function bootstrapApp() {
   };
 
   registerIpc(ctx);
-  app.on('before-quit', () => { flushVaultPersist(); });
+  app.on('before-quit', () => { closeSplashWindow(); flushVaultPersist(); });
 
+  createSplashWindow();
   createMainWindow();
   createTray();
   createTrayWindow();

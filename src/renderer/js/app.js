@@ -8,7 +8,7 @@ import {
 import { countryInfo, flagImg } from './countries.js';
 import {
   accountsView, COLUMN_DEFS, FILTER_TYPES, FILTER_TYPE_LABELS, filterLabel, setFilterId, vacBadges,
-  DEFAULT_CUSTOMIZE, customizeOf, columnOrderOf,
+  DEFAULT_CUSTOMIZE, customizeOf, columnOrderOf, customizePreviewHtml,
 } from './views/accounts.js';
 import { importView } from './views/import.js';
 import { settingsView } from './views/settings.js';
@@ -1165,16 +1165,20 @@ function vacPartsListHtml(cfg) {
     <div class="customize-sort-actions"><button class="btn btn-xs btn-secondary" type="button" data-vac-break-add>${icon('plus', 13)} ${esc(t('Добавить перенос строки'))}</button></div>`;
 }
 
+function dateSeparatorRow(cfg) {
+  const current = cfg.vacDateSeparator || ".";
+  const presets = [["."], ["/"], ["-"], [" "], ["·"]].map(([sep]) => `
+    <button class="seg-btn date-sep-btn ${current === sep ? "active" : ""}" type="button" data-date-separator="${esc(sep)}" title="${esc(sep === " " ? t("Пробел") : sep)}">${esc(sep === " " ? "␣" : sep)}</button>`).join("");
+  return customizeRow("Разделитель даты", "Точка, слэш, дефис, пробел или свой разделитель", `<div class="date-sep-control">
+    <div class="segmented" role="group" aria-label="${esc(t("Разделитель даты"))}">${presets}</div>
+    <input class="field-input customize-sep-input" type="text" maxlength="3" data-customize-text="vacDateSeparator" value="${esc(current)}" aria-label="${esc(t("Свой разделитель"))}" title="${esc(t("Свой разделитель"))}">
+  </div>`);
+}
+
 function renderCustomizePane(ctx, tab) {
   const settings = ctx.state.settings || {};
   const cfg = customizeOf(settings);
   if (tab === "vac") {
-    const previewAccount = {
-      profileCheckedAt: new Date().toISOString(),
-      vacLive: true,
-      vacBanned: true,
-      vacUntil: new Date(Date.now() + 30 * 86400000).toISOString(),
-    };
     return [
       customizeSegmentRow("VAC в списке", "Показывать только баны, все статусы или скрыть колонку", "data-vac-display", settings.vacDisplay || "live", [["live", "Только баны"], ["all", "Все статусы"], ["off", "Скрыть"]]),
       customizeToggleRow("vacIcon", "Иконка на плашке", "Значок предупреждения у банов и щит у чистых статусов"),
@@ -1183,12 +1187,15 @@ function renderCustomizePane(ctx, tab) {
       customizeToggleRow("vacShowDays", "Показывать сколько дней осталось", "Например: осталось 30 дн."),
       customizeTextRow("vacLiveText", "Текст VAC Live", "Своя подпись для VAC Live; пусто — стандартная", "VAC Live"),
       customizeTextRow("vacBanText", "Текст VAC Ban", "Своя подпись для VAC Ban; пусто — стандартная", "VAC Ban"),
+      customizeSectionLabel("Дата и дни"),
+      customizeSegmentRow("Порядок даты", "День-месяц-год, месяц-день-год или год-месяц-день", "data-date-order", cfg.vacDateOrder || "dmy", [["dmy", "ДД.ММ.ГГГГ"], ["mdy", "ММ/ДД/ГГГГ"], ["ymd", "ГГГГ-ММ-ДД"]]),
+      dateSeparatorRow(cfg),
+      customizeSegmentRow("Формат дней", "Компактный вид (1d 1h 50m) или полностью (1 day 1 hour 50 minutes)", "data-days-style", cfg.vacDaysStyle || "left", [["left", "осталось 3 дн."], ["compact", "1d 1h 50m"], ["full", "1 day 1 hour 50 minutes"]]),
       customizeSectionLabel("Порядок частей плашки"),
-      `<div class="customize-hint">${esc(t('Перетаскивайте части за ручку, чтобы менять их порядок и переносить дату с текстом на другую строку.'))}</div>`,
+      `<div class="customize-hint">${esc(t('Перетаскивайте части за ручку или за текст, чтобы менять их порядок и переносить дату с текстом на другую строку.'))}</div>`,
       vacPartsListHtml(cfg),
       customizeColorRow("vacColor", "Цвет банов", "VAC Live и VAC Ban"),
       customizeColorRow("vacCleanColor", "Цвет чистых статусов", "Зелёные плашки в режиме «Все статусы»"),
-      `<div class="customize-preview"><span class="customize-preview-label">${esc(t("Предпросмотр"))}</span><div class="badges">${vacBadges(previewAccount, 11, "live", cfg)}</div></div>`,
     ].join("");
   }
   if (tab === "security") {
@@ -1221,15 +1228,14 @@ function renderCustomizePane(ctx, tab) {
       const column = COLUMN_DEFS.find((item) => item.key === key);
       if (!column) return '';
       return `
-        <div class="column-row customize-sort-item" data-sort-id="${esc(key)}">
-          <span class="drag-handle" data-drag-handle title="${esc(t('Перетащите, чтобы изменить порядок'))}" aria-hidden="true">${icon('more', 15)}</span>
+        <div class="column-row" data-col-row="${esc(key)}">
           <div class="column-row-info"><div class="setting-title">${esc(t(column.label))}</div></div>
           <button class="toggle ${active.has(key) ? 'on' : ''}" type="button" role="switch" aria-checked="${active.has(key)}" aria-label="${esc(t(column.label))}" data-column-toggle="${key}"></button>
         </div>`;
     }).join("");
     return `
-      <div class="column-list customize-sortable" data-sortable="column-order">${rows}</div>
-      <div class="customize-sort-actions"><span class="column-hint">${esc(t('Перетаскивайте столбцы за ручку, чтобы менять их порядок в таблице.'))}</span></div>
+      <div class="column-list">${rows}</div>
+      <div class="customize-hint">${esc(t('Порядок столбцов меняется перетаскиванием заголовков в таблице: схватите заголовок за текст и перетащите на нужное место.'))}</div>
       <div class="column-hint">${esc(t('Ширину столбцов можно менять перетаскиванием разделителей в шапке таблицы. Двойной клик возвращает автоширину.'))}</div>`;
   }
   return [
@@ -1268,6 +1274,10 @@ function renderColumnsModalHtml() {
         <div class="modal-body customize-body">
           <div class="customize-tabs" role="tablist" aria-label="${esc(t("Кастомизация интерфейса"))}">${tabs}</div>
           <div class="customize-pane" role="tabpanel">${renderCustomizePane(ctx, state.customizeTab)}</div>
+        </div>
+        <div class="customize-preview-bar" data-customize-preview>
+          <span class="customize-preview-label">${esc(t("Предпросмотр"))}</span>
+          <div class="customize-preview-content">${customizePreviewHtml(settings, state.customizeTab)}</div>
         </div>
         <div class="modal-foot customize-foot">
           <button class="btn btn-sm btn-ghost" type="button" data-modal-action="reset-customize">${esc(t("Сбросить оформление"))}</button>
@@ -1326,13 +1336,8 @@ function bindCustomizeSortables(root) {
   const partsHost = root.querySelector('[data-sortable="vac-parts"]');
   if (partsHost) {
     enableSortable(partsHost, {
+      handleSelector: '[data-drag-handle], .customize-sort-label',
       onReorder: (order) => patchCustomize({ vacPartOrder: order }),
-    });
-  }
-  const columnsHost = root.querySelector('[data-sortable="column-order"]');
-  if (columnsHost) {
-    enableSortable(columnsHost, {
-      onReorder: (order) => setModalSetting({ columnOrder: order }),
     });
   }
 }
@@ -1369,6 +1374,9 @@ function bindModalEvents(root) {
       const key = event.target.dataset.customizeText;
       if (key === 'vacLiveText' || key === 'vacBanText') {
         patchCustomize({ [key]: String(event.target.value || '').trim().slice(0, 24) });
+      } else if (key === 'vacDateSeparator') {
+        const raw = String(event.target.value || '').replace(/[\u0000-\u001f]/g, '').slice(0, 3);
+        patchCustomize({ vacDateSeparator: raw || '.' });
       }
     }
   });
@@ -1406,6 +1414,12 @@ function onModalRootClick(event) {
     if (customToggle) { toggleCustomize(customToggle.dataset.customizeToggle); return; }
     const flagPlacementBtn = event.target.closest('[data-flag-placement]');
     if (flagPlacementBtn) { patchCustomize({ flagPlacement: flagPlacementBtn.dataset.flagPlacement }); return; }
+    const dateOrderBtn = event.target.closest('[data-date-order]');
+    if (dateOrderBtn) { patchCustomize({ vacDateOrder: dateOrderBtn.dataset.dateOrder }); return; }
+    const dateSepBtn = event.target.closest('[data-date-separator]');
+    if (dateSepBtn) { patchCustomize({ vacDateSeparator: dateSepBtn.dataset.dateSeparator || '.' }); return; }
+    const daysStyleBtn = event.target.closest('[data-days-style]');
+    if (daysStyleBtn) { patchCustomize({ vacDaysStyle: daysStyleBtn.dataset.daysStyle }); return; }
     const breakAdd = event.target.closest('[data-vac-break-add]');
     if (breakAdd) {
       const cfg = customizeOf(state.settings);

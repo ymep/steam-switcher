@@ -481,6 +481,19 @@ async function main() {
     assert.equal(stickyStates.cardSticky, true, 'панель и шапка закреплены');
     assert.equal(stickyStates.toolbar, 'sticky', 'панель аккаунтов sticky');
     assert.equal(stickyStates.header, 'sticky', 'шапка таблицы sticky');
+    // Предпросмотр есть на каждой вкладке окна кастомизации.
+    const previews = {};
+    for (const tab of ['general', 'vac', 'security', 'country', 'actions', 'columns']) {
+      await mainPage.click(`[data-customize-tab="${tab}"]`);
+      await mainPage.waitForSelector('[data-customize-preview]', { timeout: 3000 });
+      previews[tab] = (await mainPage.locator('[data-customize-preview]').innerText()).replace(/\s+/g, ' ').trim();
+      assert.ok(previews[tab].length > 12, `предпросмотр заполнен на вкладке ${tab}`);
+    }
+    assert.notEqual(previews.general, previews.vac, 'предпросмотр меняется при смене вкладки');
+    assert.notEqual(previews.actions, previews.country, 'предпросмотр вкладки «Действия» отличается от «Страны»');
+    assert.match(previews.columns, /Аккаунт/i, 'на вкладке «Колонки» предпросмотр показывает порядок столбцов');
+    assert.equal(await mainPage.locator('.customize-foot').evaluate((el) => parseFloat(getComputedStyle(el).paddingTop)), 14, 'у футера окна есть отступы');
+    await mainPage.click('[data-customize-tab="general"]');
     await shot(mainPage, '05-columns-modal.png');
     // Вкладка «Колонки»: скрыть/показать столбцы.
     await mainPage.click('[data-customize-tab="columns"]');
@@ -653,8 +666,10 @@ async function main() {
 
     // VAC: убрать текст, перетащить дату в начало, добавить перенос строки и свою подпись.
     const dragSortItem = async (hostSel, itemSel, targetSel, where = 'before') => {
-      const handle = mainPage.locator(`${hostSel} [data-sort-id="${itemSel}"] [data-drag-handle]`);
+      const handle = mainPage.locator(`${hostSel} [data-sort-id="${itemSel}"] .customize-sort-label`).first();
       const target = mainPage.locator(`${hostSel} [data-sort-id="${targetSel}"]`).first();
+      await handle.scrollIntoViewIfNeeded();
+      await target.scrollIntoViewIfNeeded();
       const hb = await handle.boundingBox();
       const tb = await target.boundingBox();
       const x = hb.x + hb.width / 2;
@@ -716,6 +731,43 @@ async function main() {
     await mainPage.waitForSelector('.customize-modal', { state: 'detached', timeout: 4000 });
     assert.equal((await foxtrotVariant().locator('.badge-label').innerText()).trim(), 'LIVE BAN', 'своя подпись VAC Live');
 
+    // Формат даты (порядок/разделитель) и дней (компактно/полностью), предпросмотр обновляется.
+    await mainPage.click('[data-action="open-columns"]');
+    await mainPage.waitForSelector('.customize-modal', { timeout: 4000 });
+    await mainPage.click('[data-customize-tab="vac"]');
+    await mainPage.click('[data-date-order="mdy"]');
+    await mainPage.click('[data-date-separator="/"]');
+    await mainPage.click('[data-days-style="full"]');
+    const previewFullDays = (await mainPage.locator('[data-customize-preview]').innerText()).replace(/\s+/g, ' ');
+    assert.match(previewFullDays, /(day|days|дн|дня|дней)/, 'предпросмотр показывает полный формат дней');
+    await mainPage.click('[data-days-style="compact"]');
+    await mainPage.click('[data-modal-action="close-columns"]');
+    await mainPage.waitForSelector('.customize-modal', { state: 'detached', timeout: 4000 });
+    const dateDaysText = (await foxtrotVariant().innerText()).replace(/\s+/g, ' ').trim();
+    assert.match(dateDaysText, /до \d{2}\/\d{2}\/\d{4}/, 'порядок и разделитель даты применены');
+    assert.match(dateDaysText, /\d+[дd]/, 'компактный формат дней применён');
+    // Свой разделитель (дефис) и полный формат дней.
+    await mainPage.click('[data-action="open-columns"]');
+    await mainPage.waitForSelector('.customize-modal', { timeout: 4000 });
+    await mainPage.click('[data-customize-tab="vac"]');
+    await mainPage.fill('[data-customize-text="vacDateSeparator"]', '-');
+    await mainPage.dispatchEvent('[data-customize-text="vacDateSeparator"]', 'change');
+    await mainPage.click('[data-days-style="full"]');
+    await mainPage.click('[data-modal-action="close-columns"]');
+    await mainPage.waitForSelector('.customize-modal', { state: 'detached', timeout: 4000 });
+    const fullText = (await foxtrotVariant().innerText()).replace(/\s+/g, ' ').trim();
+    assert.match(fullText, /\d{2}-\d{2}-\d{4}/, 'свой разделитель даты применён');
+    assert.match(fullText, /(day|days|дн|дня|дней)/, 'полный формат дней применён');
+    // Возвращаем формат даты/дней по умолчанию.
+    await mainPage.click('[data-action="open-columns"]');
+    await mainPage.waitForSelector('.customize-modal', { timeout: 4000 });
+    await mainPage.click('[data-customize-tab="vac"]');
+    await mainPage.click('[data-date-order="dmy"]');
+    await mainPage.click('[data-date-separator="."]');
+    await mainPage.click('[data-days-style="left"]');
+    await mainPage.click('[data-modal-action="close-columns"]');
+    await mainPage.waitForSelector('.customize-modal', { state: 'detached', timeout: 4000 });
+
     // Флаг под аватаром и перетаскивание порядка столбцов.
     await mainPage.click('[data-action="open-columns"]');
     await mainPage.waitForSelector('.customize-modal', { timeout: 4000 });
@@ -724,15 +776,22 @@ async function main() {
     await mainPage.click('[data-customize-tab="country"]');
     await mainPage.waitForSelector('[data-flag-placement="under-avatar"]', { timeout: 3000 });
     await mainPage.click('[data-flag-placement="under-avatar"]');
-    await mainPage.click('[data-customize-tab="columns"]');
-    await mainPage.waitForSelector('[data-sortable="column-order"] [data-sort-id="source"]', { timeout: 3000 });
-    await dragSortItem('[data-sortable="column-order"]', 'source', 'steamId', 'before');
-    const headersOrder = await mainPage.evaluate(() => [...document.querySelectorAll('.accounts-table thead th[data-col]')].map((th) => th.dataset.col));
-    assert.equal(headersOrder[0], 'account');
-    assert.equal(headersOrder[1], 'source', 'столбец «Источник» перетащен первым');
-    assert.equal(headersOrder.includes('country'), false, 'флаг под аватаром убирает столбец страны');
     await mainPage.click('[data-modal-action="close-columns"]');
     await mainPage.waitForSelector('.customize-modal', { state: 'detached', timeout: 4000 });
+    // Порядок столбцов меняется перетаскиванием заголовка за текст прямо в таблице.
+    const sourceHeader = mainPage.locator('.accounts-table thead th[data-col="source"]');
+    const steamHeader = mainPage.locator('.accounts-table thead th[data-col="steamId"]');
+    const sourceBox = await sourceHeader.boundingBox();
+    const steamBox = await steamHeader.boundingBox();
+    await mainPage.mouse.move(sourceBox.x + 26, sourceBox.y + sourceBox.height / 2);
+    await mainPage.mouse.down();
+    await mainPage.mouse.move(steamBox.x + 6, steamBox.y + steamBox.height / 2, { steps: 8 });
+    await mainPage.mouse.up();
+    await mainPage.waitForFunction(() => document.querySelector('.accounts-table thead th[data-col]')?.dataset.col === 'account' && document.querySelectorAll('.accounts-table thead th[data-col]')[1]?.dataset.col === 'source', null, { timeout: 5000 });
+    const headersOrder = await mainPage.evaluate(() => [...document.querySelectorAll('.accounts-table thead th[data-col]')].map((th) => th.dataset.col));
+    assert.equal(headersOrder[0], 'account');
+    assert.equal(headersOrder[1], 'source', 'столбец «Источник» перетащен за заголовок первым');
+    assert.equal(headersOrder.includes('country'), false, 'флаг под аватаром убирает столбец страны');
     const canadaAvatarFlag = canadaRow.locator('.col-account .acc-avatar-col .avatar-flag .flag-btn');
     assert.equal(await canadaAvatarFlag.count(), 1, 'флаг страны показан под аватаром');
     assert.equal(await canadaAvatarFlag.locator('.flag-img').getAttribute('src'), 'assets/flags/ca.svg');
@@ -1137,13 +1196,13 @@ async function main() {
     assert.equal((await mainPage.locator('#settings-content').innerText()).toLowerCase().includes('cloudflare'), false);
     await shot(mainPage, '10-settings-light.png');
 
-    // Настройки отображения списка аккаунтов: аватары, логин, компактность, VAC, колонки.
+    // Карточка «Аккаунты» в настройках компактная: только вход в окно кастомизации.
     const accountsCard = mainPage.locator('#settings-accounts-card');
-    assert.equal(await accountsCard.locator('[data-setting="showAvatars"]').count(), 1, 'тумблер аватаров');
-    assert.equal(await accountsCard.locator('[data-setting="showLogin"]').count(), 1, 'тумблер логина');
-    assert.equal(await accountsCard.locator('[data-setting="compactRows"]').count(), 1, 'тумблер компактных строк');
-    assert.equal(await accountsCard.locator('[data-vac-display]').count(), 3, 'режим VAC: live/all/off');
-    assert.equal(await accountsCard.locator('[data-column-toggle]').count(), 6, 'тумблеры всех колонок');
+    assert.equal(await accountsCard.locator('[data-settings-action="open-customize"]').count(), 1, 'кнопка «Настроить»');
+    assert.equal(await accountsCard.locator('[data-setting]').count(), 0, 'быстрых тумблеров в настройках больше нет');
+    assert.equal(await accountsCard.locator('[data-column-toggle]').count(), 0, 'тумблеров колонок в настройках больше нет');
+    assert.equal(await accountsCard.locator('[data-vac-display]').count(), 0, 'переключателя VAC в настройках больше нет');
+    assert.equal(await accountsCard.locator('[data-country-display]').count(), 0, 'переключателя страны в настройках больше нет');
     // Кнопка «Настроить» открывает окно кастомизации с вкладками.
     await accountsCard.locator('[data-settings-action="open-customize"]').click();
     await mainPage.waitForSelector('.customize-modal', { timeout: 4000 });
@@ -1182,10 +1241,26 @@ async function main() {
       await mainPage.click('.nav-item[data-route="settings"]');
       await mainPage.waitForSelector('#settings-accounts-card', { timeout: 6000 });
     };
+    const openCustomize = async (tab) => {
+      if (await mainPage.locator('.accounts-card').count()) await mainPage.click('[data-action="open-columns"]');
+      else await mainPage.click('[data-settings-action="open-customize"]');
+      await mainPage.waitForSelector('.customize-modal', { timeout: 4000 });
+      if (tab) {
+        await mainPage.click(`[data-customize-tab="${tab}"]`);
+        await mainPage.waitForFunction((t) => document.querySelector('.customize-tab.active')?.dataset.customizeTab === t, tab, { timeout: 3000 });
+      }
+    };
+    const closeCustomize = async () => {
+      await mainPage.click('[data-modal-action="close-columns"]');
+      await mainPage.waitForSelector('.customize-modal', { state: 'detached', timeout: 4000 });
+    };
+    await gotoAccounts();
+
     // VAC: «Все статусы» показывает чистые и забаненные профили.
+    await openCustomize('vac');
     await mainPage.click('[data-vac-display="all"]');
     await mainPage.waitForFunction(() => document.querySelector('[data-vac-display="all"]')?.classList.contains('active'), null, { timeout: 5000 });
-    await gotoAccounts();
+    await closeCustomize();
     const alphaRow3 = mainPage.locator('tr.account-row', { hasText: 'AlphaRider' }).first();
     const canadaRow3 = mainPage.locator('tr.account-row', { hasText: 'canada_shop' }).first();
     const foxtrotRow3 = mainPage.locator('tr.account-row', { hasText: 'foxtrot' }).first();
@@ -1197,53 +1272,58 @@ async function main() {
     assert.equal(await foxtrotRow3.locator('.col-vac .badge-danger').count(), 2, 'foxtrot: VAC Live и VAC Ban красные');
     assert.match((await foxtrotRow3.locator('.col-vac .badge-danger').first().innerText()).replace(/\s+/g, ' ').trim(), /VAC Live до 30\.06\.2027/);
     await shot(mainPage, '04b-accounts-vac-all.png');
-    await gotoSettings();
     // VAC: «Скрыть» убирает колонку целиком.
+    await openCustomize('vac');
     await mainPage.click('[data-vac-display="off"]');
     await mainPage.waitForFunction(() => document.querySelector('[data-vac-display="off"]')?.classList.contains('active'), null, { timeout: 5000 });
-    await gotoAccounts();
+    await closeCustomize();
     assert.equal(await mainPage.locator('.accounts-table .col-vac').count(), 0, 'колонка VAC скрыта');
     assert.equal((await mainPage.locator('.accounts-table thead').innerText()).includes('VAC'), false, 'заголовок VAC скрыт');
-    await gotoSettings();
+    await openCustomize('vac');
     await mainPage.click('[data-vac-display="live"]');
     await mainPage.waitForFunction(() => document.querySelector('[data-vac-display="live"]')?.classList.contains('active'), null, { timeout: 5000 });
+    await closeCustomize();
     // Аватары.
-    await mainPage.click('[data-setting="showAvatars"]');
-    await mainPage.waitForFunction(() => document.querySelector('[data-setting="showAvatars"]')?.getAttribute('aria-checked') === 'false', null, { timeout: 5000 });
-    await gotoAccounts();
+    await openCustomize('general');
+    await mainPage.click('[data-display-toggle="showAvatars"]');
+    await mainPage.waitForFunction(() => document.querySelector('[data-display-toggle="showAvatars"]')?.getAttribute('aria-checked') === 'false', null, { timeout: 5000 });
+    await closeCustomize();
     assert.equal(await mainPage.locator('#accounts-region .acc-cell.no-avatar').count(), 9, 'аватары скрыты');
     assert.equal(await mainPage.locator('#accounts-region .acc-cell .avatar').count(), 0, 'аватарок в строках нет');
     await shot(mainPage, '04c-accounts-no-avatars.png');
-    await gotoSettings();
-    await mainPage.click('[data-setting="showAvatars"]');
-    await mainPage.waitForFunction(() => document.querySelector('[data-setting="showAvatars"]')?.getAttribute('aria-checked') === 'true', null, { timeout: 5000 });
+    await openCustomize('general');
+    await mainPage.click('[data-display-toggle="showAvatars"]');
+    await mainPage.waitForFunction(() => document.querySelector('[data-display-toggle="showAvatars"]')?.getAttribute('aria-checked') === 'true', null, { timeout: 5000 });
+    await closeCustomize();
     // Логин под ником.
-    await mainPage.click('[data-setting="showLogin"]');
-    await mainPage.waitForFunction(() => document.querySelector('[data-setting="showLogin"]')?.getAttribute('aria-checked') === 'false', null, { timeout: 5000 });
-    await gotoAccounts();
+    await openCustomize('general');
+    await mainPage.click('[data-display-toggle="showLogin"]');
+    await mainPage.waitForFunction(() => document.querySelector('[data-display-toggle="showLogin"]')?.getAttribute('aria-checked') === 'false', null, { timeout: 5000 });
+    await closeCustomize();
     assert.equal(await mainPage.locator('#accounts-region .account-row .acc-login').count(), 0, 'логины под ником скрыты');
-    await gotoSettings();
-    await mainPage.click('[data-setting="showLogin"]');
-    await mainPage.waitForFunction(() => document.querySelector('[data-setting="showLogin"]')?.getAttribute('aria-checked') === 'true', null, { timeout: 5000 });
+    await openCustomize('general');
+    await mainPage.click('[data-display-toggle="showLogin"]');
+    await mainPage.waitForFunction(() => document.querySelector('[data-display-toggle="showLogin"]')?.getAttribute('aria-checked') === 'true', null, { timeout: 5000 });
+    await closeCustomize();
     // Компактные строки.
-    await mainPage.click('[data-setting="compactRows"]');
-    await mainPage.waitForFunction(() => document.querySelector('[data-setting="compactRows"]')?.getAttribute('aria-checked') === 'true', null, { timeout: 5000 });
-    await gotoAccounts();
+    await openCustomize('general');
+    await mainPage.click('[data-display-toggle="compactRows"]');
+    await mainPage.waitForFunction(() => document.querySelector('[data-display-toggle="compactRows"]')?.getAttribute('aria-checked') === 'true', null, { timeout: 5000 });
+    await closeCustomize();
     assert.equal(await mainPage.locator('#accounts-region .accounts-table.compact').count(), 1, 'компактные строки включены');
     await shot(mainPage, '04d-accounts-compact.png');
-    await gotoSettings();
-    await mainPage.click('[data-setting="compactRows"]');
-    await mainPage.waitForFunction(() => document.querySelector('[data-setting="compactRows"]')?.getAttribute('aria-checked') === 'false', null, { timeout: 5000 });
-    await gotoAccounts();
+    await openCustomize('general');
+    await mainPage.click('[data-display-toggle="compactRows"]');
+    await mainPage.waitForFunction(() => document.querySelector('[data-display-toggle="compactRows"]')?.getAttribute('aria-checked') === 'false', null, { timeout: 5000 });
+    await closeCustomize();
     assert.equal(await mainPage.locator('#accounts-region .accounts-table.compact').count(), 0, 'компактные строки выключены');
     assert.equal(await mainPage.locator('#accounts-region .acc-cell .avatar').count() > 0, true, 'аватары возвращены');
-    await gotoSettings();
-    await mainPage.waitForSelector('#settings-accounts-card', { timeout: 6000 });
 
     // Страна в списке: флаг + буквенный код и переключение режимов.
-    await mainPage.click('#settings-accounts-card [data-column-toggle="country"]');
-    await mainPage.waitForFunction(() => document.querySelector('#settings-accounts-card [data-column-toggle="country"]')?.classList.contains('on'), null, { timeout: 5000 });
-    await gotoAccounts();
+    await openCustomize('columns');
+    await mainPage.click('[data-column-toggle="country"]');
+    await mainPage.waitForFunction(() => document.querySelector('[data-column-toggle="country"]')?.classList.contains('on'), null, { timeout: 5000 });
+    await closeCustomize();
     const canadaRow4 = mainPage.locator('tr.account-row', { hasText: 'canada_shop' }).first();
     assert.equal(await canadaRow4.locator('.col-country .flag-img').count(), 1, 'флаг страны в списке');
     assert.equal(await canadaRow4.locator('.col-country .flag-img').getAttribute('src'), 'assets/flags/ca.svg');
@@ -1258,28 +1338,32 @@ async function main() {
     assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), 'CA', 'клик по флагу копирует код страны');
     await waitNoToasts(mainPage);
     await shot(mainPage, '04e-accounts-country-flags.png');
-    await gotoSettings();
+    await openCustomize('country');
     await mainPage.click('[data-country-display="code"]');
     await mainPage.waitForFunction(() => document.querySelector('[data-country-display="code"]')?.classList.contains('active'), null, { timeout: 5000 });
-    await gotoAccounts();
+    await closeCustomize();
     assert.equal(await canadaRow4.locator('.col-country .flag-img').count(), 0, 'режим «Код»: без флага');
     assert.equal((await canadaRow4.locator('.col-country .country-code').innerText()).trim(), 'CA');
-    await gotoSettings();
+    await openCustomize('country');
     await mainPage.click('[data-country-display="flag"]');
     await mainPage.waitForFunction(() => document.querySelector('[data-country-display="flag"]')?.classList.contains('active'), null, { timeout: 5000 });
-    await gotoAccounts();
+    await closeCustomize();
     assert.equal(await canadaRow4.locator('.col-country .flag-img').count(), 1, 'режим «Флаг»: только флаг');
     assert.equal(await canadaRow4.locator('.col-country .country-code').count(), 0);
-    await gotoSettings();
+    await openCustomize('country');
     await mainPage.click('[data-country-display="name"]');
     await mainPage.waitForFunction(() => document.querySelector('[data-country-display="name"]')?.classList.contains('active'), null, { timeout: 5000 });
-    await gotoAccounts();
+    await closeCustomize();
     assert.equal((await canadaRow4.locator('.col-country').innerText()).trim(), 'Canada', 'режим «Название»: полное название');
-    await gotoSettings();
+    await openCustomize('country');
     await mainPage.click('[data-country-display="flag-code"]');
     await mainPage.waitForFunction(() => document.querySelector('[data-country-display="flag-code"]')?.classList.contains('active'), null, { timeout: 5000 });
-    await mainPage.click('#settings-accounts-card [data-column-toggle="country"]');
-    await mainPage.waitForFunction(() => !document.querySelector('#settings-accounts-card [data-column-toggle="country"]')?.classList.contains('on'), null, { timeout: 5000 });
+    await closeCustomize();
+    await openCustomize('columns');
+    await mainPage.click('[data-column-toggle="country"]');
+    await mainPage.waitForFunction(() => !document.querySelector('[data-column-toggle="country"]')?.classList.contains('on'), null, { timeout: 5000 });
+    await closeCustomize();
+    await gotoSettings();
 
     // Цвет темы скрыт, пока не включена тема Custom.
     const bgBeforeCustom = await mainPage.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim());

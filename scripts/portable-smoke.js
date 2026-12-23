@@ -31,7 +31,16 @@ async function waitForJson(url, timeoutMs) {
 }
 
 (async () => {
-  const portable = path.join(ROOT, 'dist', `Steam-Switcher-${require('../package.json').version}-portable.exe`);
+  const version = require('../package.json').version;
+  const distDir = path.join(ROOT, 'dist');
+  const portableCandidates = [
+    `Steam-Switcher-${version}-portable-x64.exe`,
+    `Steam-Switcher-${version}-portable.exe`,
+    `Steam-Switcher-${version}-portable-ia32.exe`,
+  ];
+  const portableName = portableCandidates.find((name) => fs.existsSync(path.join(distDir, name)))
+    || (fs.existsSync(distDir) ? fs.readdirSync(distDir).find((name) => /^Steam-Switcher-.*-portable.*\.exe$/i.test(name)) : '');
+  const portable = portableName ? path.join(distDir, portableName) : path.join(distDir, `Steam-Switcher-${version}-portable-x64.exe`);
   const fakeSteam = path.join(ROOT, 'test-output', 'e2e-run', 'FakeSteam');
   if (!fs.existsSync(fakeSteam)) throw new Error('Нет тестовой папки FakeSteam — сначала запустите npm run e2e');
   const runDir = path.join(ROOT, 'test-output', 'portable-run');
@@ -52,7 +61,7 @@ async function waitForJson(url, timeoutMs) {
     detached: false,
     stdio: 'ignore',
     windowsHide: false,
-    env: { ...process.env, STEAM_SWITCHER_NO_PROCESS_SCAN: '1', STEAM_SWITCHER_DISABLE_PROFILES: '1' },
+    env: { ...process.env, STEAM_SWITCHER_NO_PROCESS_SCAN: '1', STEAM_SWITCHER_DISABLE_PROFILES: '1', STEAM_SWITCHER_NO_SPLASH: '1' },
   });
   child.on('error', () => {});
 

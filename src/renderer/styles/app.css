@@ -1571,6 +1571,95 @@ body.sortable-dragging, body.sortable-dragging * { cursor: grabbing !important; 
 .column-row.customize-sort-item { padding: 6px 10px 6px 5px; gap: 9px; }
 .column-row.customize-sort-item .column-row-info { flex: 1; min-width: 0; }
 
+/* Правки визуала: системная тема, квадратный custom color, превью, спейсинг */
+.theme-swatch.system { background: linear-gradient(90deg, #f2f4f7 0 50%, #0d1117 50% 100%); }
+.theme-swatch.system .theme-swatch-side { background: linear-gradient(90deg, #ffffff 0 50%, #12161d 50% 100%); }
+.theme-swatch.system .theme-swatch-card { background: linear-gradient(90deg, #ffffff 0 50%, #171c24 50% 100%); }
+
+.accent-custom.color-trigger {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 9px;
+  border: 1.5px solid transparent;
+  background: transparent;
+  display: grid;
+  place-items: center;
+  flex: none;
+  cursor: pointer;
+  transition: transform 0.1s, border-color 0.14s, box-shadow 0.14s;
+}
+.accent-custom.color-trigger:hover { transform: translateY(-1px); border-color: transparent; background: transparent; }
+.accent-custom.color-trigger .color-swatch { width: 20px; height: 20px; border-radius: 6px; }
+.accent-custom.color-trigger .accent-custom-code {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+.accent-custom.color-trigger[aria-expanded='true'] {
+  border-color: var(--text);
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px color-mix(in srgb, var(--swatch, var(--accent)) 45%, transparent);
+}
+
+/* Уплотнённая шапка таблицы и перетаскивание столбцов за заголовок */
+.accounts-table thead th { height: 32px; padding: 0 8px; letter-spacing: 0.045em; }
+.accounts-table thead th[data-col]:not([data-col='account']):not([data-col='actions']) { cursor: grab; }
+.accounts-table thead th[data-col]:not([data-col='account']):not([data-col='actions']):active { cursor: grabbing; }
+.accounts-table thead th.col-dragging { opacity: 0.45; }
+.accounts-table thead th.col-drop-before { box-shadow: inset 3px 0 0 var(--accent); }
+.accounts-table thead th.col-drop-after { box-shadow: inset -3px 0 0 var(--accent); }
+body.col-reordering, body.col-reordering * { cursor: grabbing !important; user-select: none; }
+
+/* Полоса предпросмотра в окне кастомизации (все вкладки) */
+.customize-preview-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 54px;
+  padding: 10px 22px;
+  border-top: 1px solid var(--border-soft);
+  background: color-mix(in srgb, var(--surface-2) 72%, transparent);
+}
+.customize-preview-label { flex: none; font-size: 11.5px; font-weight: 600; color: var(--text-3); letter-spacing: 0.01em; }
+.customize-preview-content { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; overflow: hidden; }
+.preview-badges, .preview-actions, .preview-country { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.preview-under { display: inline-flex; align-items: center; padding-left: 8px; border-left: 1px solid var(--border-soft); }
+.preview-columns { display: flex; align-items: center; justify-content: flex-end; gap: 5px; flex-wrap: wrap; }
+.preview-col-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); font-size: 10px; font-weight: 650; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-3); white-space: nowrap; }
+.preview-col-chip.fixed { color: var(--text-2); border-color: var(--border-strong); }
+.preview-row-wrap { max-width: 100%; overflow: hidden; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.customize-preview-content .preview-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.preview-table .col-check, .preview-table .col-actions { display: none; }
+.preview-table tbody td { padding: 4px 8px; vertical-align: middle; }
+.preview-table .col-account { width: 168px; }
+.preview-table .col-security { width: 112px; }
+.preview-table .col-vac { width: 188px; }
+.preview-table .col-country { width: 78px; }
+.preview-table tbody tr { border-bottom: 1px solid var(--border-soft); }
+.preview-table tbody tr:last-child { border-bottom: 0; }
+.preview-table .avatar-md { width: 26px; height: 26px; border-radius: 7px; font-size: 10px; }
+.preview-table .acc-name { font-size: 12px; }
+.preview-table .acc-login { font-size: 10.5px; margin-top: 1px; }
+.preview-table .badge-vac { height: 20px; padding: 0 7px; font-size: 10px; }
+.preview-table .badge-vac .badge-date, .preview-table .badge-vac .badge-days { font-size: 10px; }
+.customize-foot { padding: 14px 22px 16px; gap: 10px; justify-content: flex-start; }
+.customize-foot .btn { min-width: 0; }
+.customize-foot .modal-foot-spacer { flex: 1; }
+
+/* Управление форматом даты/дней */
+.date-sep-control { display: flex; align-items: center; gap: 8px; }
+.customize-sep-input { width: 52px; height: 30px; padding: 0 6px; text-align: center; font-size: 12px; font-weight: 650; }
+.date-sep-btn { min-width: 27px; padding: 0 6px; }
+
 /* ========================================================================== */
 /*  Адаптивность                                                              */
 /* ========================================================================== */
