@@ -1,0 +1,124 @@
+@import url('./tokens.css');
+
+html,
+body { background: transparent !important; }
+
+body.tray-body {
+  margin: 0;
+  padding: 9px;
+  width: 388px;
+  height: 100vh;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  color: var(--text);
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+.tray-panel {
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 17px;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.34), 0 3px 8px rgba(0, 0, 0, 0.16);
+  overflow: hidden;
+  width: 100%;
+  animation: tray-in 0.16s var(--ease) both;
+}
+
+:root[data-theme='dark'] .tray-panel { box-shadow: 0 22px 54px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.03); }
+
+@keyframes tray-in {
+  from { opacity: 0; transform: translateY(5px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.tray-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 12px 11px 14px; }
+.tray-brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.tray-brand-icon { width: 31px; height: 31px; border-radius: 9px; flex: none; box-shadow: 0 2px 7px var(--accent-shadow); }
+.tray-brand-text { min-width: 0; }
+.tray-brand-title { font-size: 13.5px; font-weight: 680; letter-spacing: -0.018em; line-height: 1.25; }
+.tray-brand-sub { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-3); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tray-brand-sub b { color: var(--text-2); font-weight: 600; }
+.tray-head-actions { display: flex; align-items: center; gap: 2px; flex: none; }
+.tray-icon-btn { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--text-3); transition: background 0.13s, color 0.13s; }
+.tray-icon-btn:hover { background: var(--surface-3); color: var(--text); }
+
+/* Текущий аккаунт — плоская карточка в цветах темы (как Guard в карточке аккаунта) */
+.tray-current { margin: 0 12px 12px; border-radius: 14px; padding: 12px 13px; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); box-shadow: none; position: relative; overflow: hidden; }
+.tray-current-top { display: flex; align-items: center; gap: 10px; }
+
+.tray-current-avatar { width: 38px; height: 38px; border-radius: 11px; flex: none; display: grid; place-items: center; font-size: 12.5px; font-weight: 700; color: var(--text-2); background: var(--surface-3); border: 1px solid var(--border); }
+.tray-current-avatar.has-account { color: #fff; border-color: var(--border-strong); box-shadow: none; }
+
+.tray-current-info { min-width: 0; flex: 1; }
+.tray-current-eyebrow { display: flex; align-items: center; gap: 5px; font-size: 9.5px; font-weight: 700; letter-spacing: 0.085em; text-transform: uppercase; color: var(--text-3); margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tray-current-eyebrow .status-dot { width: 5px; height: 5px; background: var(--accent); }
+.tray-current-eyebrow .status-dot.online { background: var(--success); box-shadow: 0 0 0 2px var(--success-soft); }
+.tray-current-name { font-size: 14.5px; font-weight: 660; letter-spacing: -0.018em; line-height: 1.25; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tray-current-login { font-size: 11.5px; color: var(--text-3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.tray-current-btn { height: 31px; padding: 0 11px; border-radius: 8px; font-size: 12px; font-weight: 620; display: inline-flex; align-items: center; gap: 5px; flex: none; white-space: nowrap; transition: background 0.14s, border-color 0.14s, transform 0.07s, filter 0.14s; }
+.tray-current-btn.primary { color: #fff; background: linear-gradient(180deg, var(--accent-top) 0%, var(--accent-bottom) 100%); border: 1px solid var(--accent-border-strong); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 1px 2px var(--accent-shadow); }
+.tray-current-btn.primary:hover { filter: brightness(1.07); }
+.tray-current-btn.glass { color: var(--text-2); background: var(--surface); border: 1px solid var(--border-strong); box-shadow: var(--shadow-xs); }
+.tray-current-btn.glass:hover { background: var(--surface-3); color: var(--text); }
+.tray-current-btn:active { transform: translateY(1px); }
+
+/* Guard в трее — тот же вид, что в карточке аккаунта: код, иконка копирования, полоса */
+.tray-guard { margin-top: 10px; padding: 8px 8px 0 14px; border: 1px solid var(--border); background: var(--surface); border-radius: 12px; overflow: hidden; cursor: pointer; }
+.tray-guard .guard-mini-main { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 4px; }
+.tray-guard .guard-code { font-size: 29px; font-weight: 720; letter-spacing: 0.12em; line-height: 1.2; color: var(--text); white-space: nowrap; flex: 1; min-width: 0; font-variant-numeric: tabular-nums; }
+.tray-guard .guard-code.error { font-size: 12px; font-weight: 550; letter-spacing: 0; color: var(--danger-text); white-space: normal; }
+.tray-guard .guard-copy-icon { width: 34px; height: 34px; border-radius: 8px; display: inline-grid; place-items: center; flex: none; color: var(--text-2); margin-right: -2px; transition: background 0.14s, color 0.14s; }
+.tray-guard .guard-copy-icon:hover { background: var(--surface-3); color: var(--text); }
+.tray-guard .guard-progress { height: 3px; border-radius: 999px; background: var(--surface-3); margin: 4px -14px 0; overflow: hidden; }
+.tray-guard .guard-progress span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.3s linear; }
+
+.tray-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 16px 6px; }
+.tray-section-title { font-size: 12px; font-weight: 650; letter-spacing: 0; text-transform: none; color: var(--text-3); }
+.tray-section-count { font-size: 11px; color: var(--text-3); }
+
+.tray-list { padding: 0 7px 4px; display: flex; flex-direction: column; gap: 1px; max-height: 292px; overflow-y: auto; }
+.tray-row { display: flex; align-items: center; gap: 9px; padding: 6px 8px; border-radius: 10px; transition: background 0.12s; position: relative; }
+.tray-row:hover { background: var(--surface-hover); }
+.tray-row.active { background: linear-gradient(90deg, var(--accent-soft), transparent 85%); }
+.tray-row-info { flex: 1; min-width: 0; }
+.tray-row-name { font-size: 12.5px; font-weight: 630; letter-spacing: -0.01em; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }
+.tray-row-sub { display: flex; align-items: center; gap: 4px; margin-top: 1px; font-size: 11px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.35; }
+.tray-row-sub .mini-dot { width: 3px; height: 3px; border-radius: 50%; background: var(--text-3); opacity: 0.6; flex: none; }
+
+.tray-row-btn { height: 28px; padding: 0 9px; border-radius: 7px; font-size: 11.5px; font-weight: 620; display: inline-flex; align-items: center; gap: 4px; flex: none; white-space: nowrap; background: var(--accent-soft); border: 1px solid var(--accent-border); color: var(--accent-text); transition: background 0.14s, border-color 0.14s, color 0.14s, transform 0.07s, filter 0.14s; }
+.tray-row-btn:hover:not(:disabled) { background: linear-gradient(180deg, var(--accent-top) 0%, var(--accent-bottom) 100%); border-color: var(--accent-border-strong); color: #ffffff; }
+.tray-row-btn:active:not(:disabled) { transform: translateY(1px); }
+.tray-row-btn.current { background: var(--success-soft); border-color: var(--success-border); color: var(--success-text); }
+.tray-row-btn:disabled { opacity: 0.6; cursor: default; }
+
+.tray-empty { padding: 14px 12px 16px; text-align: center; color: var(--text-3); font-size: 12px; line-height: 1.5; }
+.tray-empty b { display: block; color: var(--text-2); font-weight: 620; font-size: 12.5px; margin-bottom: 2px; }
+
+.tray-status { margin: 4px 12px 10px; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); font-size: 11.5px; font-weight: 540; line-height: 1.45; color: var(--text-2); display: flex; align-items: flex-start; gap: 7px; }
+.tray-status svg { flex: none; margin-top: 1px; }
+.tray-status.info { background: var(--info-soft); border-color: var(--info-border); color: var(--info-text); }
+.tray-status.success { background: var(--success-soft); border-color: var(--success-border); color: var(--success-text); }
+.tray-status.error { background: var(--danger-soft); border-color: var(--danger-border); color: var(--danger-text); }
+.tray-status .tray-status-code { font-weight: 720; letter-spacing: 0.1em; margin-left: 4px; color: var(--text); }
+
+.tray-foot { display: flex; align-items: center; gap: 8px; padding: 10px 12px 12px; border-top: 1px solid var(--border-soft); background: var(--surface-2); }
+
+.tray-foot .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 36px; padding: 0 14px; border-radius: 9px; font-size: 12.5px; font-weight: 620; letter-spacing: -0.008em; white-space: nowrap; line-height: 1; transition: transform 0.07s ease, background 0.15s, border-color 0.15s, box-shadow 0.15s, filter 0.15s; }
+.tray-foot .btn:active { transform: translateY(1px); }
+.tray-foot .btn-primary { color: #ffffff; background: linear-gradient(180deg, var(--accent-top) 0%, var(--accent-bottom) 100%); border: 1px solid var(--accent-border-strong); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 1px 2px var(--accent-shadow); text-shadow: 0 1px 1px rgba(0, 0, 0, 0.18); }
+.tray-foot .btn-primary:hover { filter: brightness(1.06); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 4px 13px var(--accent-shadow); }
+.tray-foot .btn-secondary { background: var(--surface); border: 1px solid var(--border-strong); color: var(--text); box-shadow: var(--shadow-xs); }
+.tray-foot .btn-secondary:hover { background: var(--surface-2); border-color: var(--text-3); }
+.tray-open-btn { flex: 1; }
+.tray-quit-btn { flex: none; padding: 0 11px; }
+
+/* Аватары (те же классы, что и в основном окне) */
+.avatar { position: relative; flex: none; display: inline-grid; place-items: center; overflow: hidden; color: #ffffff; font-weight: 680; letter-spacing: -0.01em; line-height: 1; vertical-align: middle; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 1px 3px rgba(15, 23, 42, 0.16); }
+.avatar-fallback { display: grid; place-items: center; width: 100%; height: 100%; text-shadow: 0 1px 1px rgba(0, 0, 0, 0.16); }
+.avatar-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; color: transparent; font-size: 0; }
+.avatar-sm { width: 32px; height: 32px; border-radius: 9px; font-size: 11.5px; }
+
+.spin { animation: tray-spin 0.9s linear infinite; }
+@keyframes tray-spin { to { transform: rotate(360deg); } }

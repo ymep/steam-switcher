@@ -1,0 +1,61 @@
+{
+  "name": "steam-switcher",
+  "productName": "Steam Switcher",
+  "version": "1.0.0",
+  "description": "Локальный менеджер и переключатель аккаунтов Steam в стиле Cloudflare",
+  "main": "src/main/main.js",
+  "author": "Steam Switcher",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "test": "node --test test/*.test.js",
+    "icons": "python scripts/make_icons.py",
+    "e2e": "node scripts/e2e.js",
+    "smoke:packaged": "node scripts/packaged-smoke.js",
+    "smoke:portable": "node scripts/portable-smoke.js",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder --win portable"
+  },
+  "devDependencies": {
+    "@fontsource-variable/inter": "5.3.2",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "playwright": "1.66.0",
+    "steam-totp": "2.1.2"
+  },
+  "build": {
+    "appId": "local.steamswitcher.app",
+    "productName": "Steam Switcher",
+    "copyright": "Steam Switcher",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Steam-Switcher-${version}-portable.${ext}"
+    },
+    "portable": {
+      "artifactName": "Steam-Switcher-${version}-portable.exe"
+    }
+  },
+  "dependencies": {
+    "steam-session": "^1.9.4",
+    "steam-user": "^5.3.0"
+  }
+}
