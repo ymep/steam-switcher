@@ -1,7 +1,7 @@
 {
   "name": "steam-switcher",
   "productName": "Steam Switcher",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Локальный менеджер и переключатель аккаунтов Steam в стиле Cloudflare",
   "main": "src/main/main.js",
   "author": "Steam Switcher",

@@ -1,9 +1,10 @@
 import { icon } from '../icons.js';
 import { t, tp } from '../i18n.js';
 import {
-  esc, toast, cleanError, ACCENT_PRESETS, THEME_COLOR_PRESETS, normalizeHexColor, applyAccentColor, applyThemeColor,
+  api, esc, toast, cleanError, formatDate, ACCENT_PRESETS, THEME_COLOR_PRESETS, normalizeHexColor, applyAccentColor, applyThemeColor,
   themeColorPreview, DEFAULT_CUSTOM_THEME_COLOR,
 } from '../utils.js';
+import { getUpdateState, applyUpdateState, openUpdateModal, kindLabel as updateKindLabel, formatBytes } from '../updateUi.js';
 import { COLUMN_DEFS } from './accounts.js';
 import { colorTriggerHtml, openColorPicker, closeColorPicker } from '../colorpicker.js';
 import { selectTriggerHtml, openSelectMenu, closeSelectMenu } from '../dropdown.js';
@@ -69,6 +70,91 @@ function columnTogglesHtml(settings) {
       <span>${esc(t(column.label))}</span>
       <button class="toggle ${active.has(column.key) ? 'on' : ''}" type="button" role="switch" aria-checked="${active.has(column.key)}" aria-label="${esc(t(column.label))}" data-column-toggle="${column.key}"></button>
     </div>`).join('');
+}
+
+function updateStatusLine(upd) {
+  switch (upd?.status) {
+    case 'checking': return t('Проверяем обновления…');
+    case 'available': return t('Доступно обновление v{version}', { version: upd.release?.version || '' });
+    case 'downloading': return t('Загрузка обновления… {percent}%', { percent: Math.floor(Number(upd.progress?.percent) || 0) });
+    case 'downloaded': return t('Обновление v{version} скачано — готово к установке', { version: upd.release?.version || '' });
+    case 'installing': return t('Установка и перезапуск…');
+    case 'none': return t('У вас последняя версия');
+    case 'error': return t('Ошибка: {message}', { message: upd.error || t('не удалось проверить обновления') });
+    default: return t('Проверка ещё не выполнялась');
+  }
+}
+
+function updateCardHtml(upd, settings, meta) {
+  if (!upd) return '';
+  const status = upd.status || 'idle';
+  const release = upd.release;
+  const busy = status === 'checking' || status === 'downloading' || status === 'installing';
+  const percent = Math.max(0, Math.min(100, Number(upd.progress?.percent) || 0));
+  const lineClass = status === 'error' ? 'is-error'
+    : (release && !upd.skipped && ['available', 'downloaded', 'downloading', 'installing'].includes(status)) ? 'is-ready' : '';
+  const lineIcon = status === 'error' ? 'alert-triangle'
+    : status === 'none' ? 'check-circle'
+      : status === 'available' || status === 'downloaded' ? 'arrow-up-circle'
+        : status === 'downloading' || status === 'checking' ? 'refresh' : 'cloud';
+  const parts = [];
+  parts.push(`
+    <div class="update-settings-line ${lineClass}">
+      <span class="update-settings-icon">${icon(lineIcon, 15)}</span>
+      <span class="update-settings-text">${esc(updateStatusLine(upd))}</span>
+    </div>`);
+  if (status === 'downloading') {
+    const received = Number(upd.progress?.received) || 0;
+    const total = Number(upd.progress?.total) || 0;
+    const speed = Number(upd.progress?.bytesPerSec) || 0;
+    parts.push(`
+      <div class="update-progress update-settings-progress" data-update-progress data-percent="${percent.toFixed(1)}">
+        <div class="update-progress-track"><div class="update-progress-bar" style="width:${percent.toFixed(1)}%"></div></div>
+        <div class="update-progress-meta">
+          <span>${Math.round(percent)}%${total > 0 ? ` · ${esc(formatBytes(received))} / ${esc(formatBytes(total))}` : ''}</span>
+          <span>${speed > 0 ? `${esc(formatBytes(speed))}/с` : ''}</span>
+        </div>
+      </div>`);
+  }
+  if (release && !upd.skipped && (status === 'available' || status === 'downloaded' || status === 'downloading')) {
+    parts.push(`
+      <div class="update-settings-actions">
+        <button class="btn btn-sm btn-primary" type="button" data-settings-action="open-update">${icon('arrow-up-circle', 14)} ${esc(status === 'downloaded' ? t('Установить обновление') : t('Открыть обновление v{version}', { version: release.version }))}</button>
+        <button class="btn btn-sm btn-secondary" type="button" data-settings-action="open-updates-folder">${icon('folder-open', 14)} ${esc(t('Папка загрузок'))}</button>
+      </div>`);
+  } else if (release && upd.skipped) {
+    parts.push(`
+      <div class="update-skipped-note">
+        ${icon('info', 14)}
+        <span>${esc(t('Версия v{version} пропущена и не предлагается.', { version: release.version }))}</span>
+        <button class="link-btn" type="button" data-settings-action="unskip-update">${esc(t('Вернуться к обновлению'))}</button>
+      </div>`);
+  }
+  return `
+    <div class="settings-card" id="settings-updates-card">
+      <div class="settings-card-head">
+        <div class="settings-card-title">${esc(t('Обновления'))}</div>
+      </div>
+      <div class="settings-card-body">
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-title">${esc(t('Текущая версия'))} <span class="update-version-badge">v${esc(meta.version || upd.currentVersion || '')}</span></div>
+            <div class="setting-desc">${esc(updateKindLabel(upd.kind))}${upd.lastCheckedAt ? ` · ${esc(t('Проверено: {date}', { date: formatDate(upd.lastCheckedAt, true) }))}` : ''}</div>
+          </div>
+          <div class="setting-control">
+            <button class="btn btn-sm btn-secondary" type="button" data-settings-action="check-updates" ${busy ? 'disabled' : ''}>${icon('refresh', 14)} ${esc(status === 'checking' ? t('Проверяем…') : t('Проверить обновления'))}</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-title">${esc(t('Проверять обновления автоматически'))}</div>
+            <div class="setting-desc">${esc(t('При запуске и каждые 6 часов — через GitHub Releases'))}</div>
+          </div>
+          <div class="setting-control">${toggleButton('autoUpdateCheck', settings.autoUpdateCheck !== false, t('Проверять обновления автоматически'))}</div>
+        </div>
+        <div class="update-settings-box">${parts.join('')}</div>
+      </div>
+    </div>`;
 }
 
 function contentHtml(ctx) {
@@ -161,6 +247,8 @@ function contentHtml(ctx) {
         </div>
       </div>
     </div>
+
+    ${updateCardHtml(getUpdateState(), settings, meta)}
 
     <div class="settings-card">
       <div class="settings-card-head">
@@ -261,6 +349,7 @@ function refresh(ctx, force = false) {
     signature = JSON.stringify([
       ctx.state.settings, ctx.state.meta, ctx.state.accounts.length,
       ctx.state.steam?.path || '', ctx.state.resolvedTheme || '',
+      getUpdateState(),
     ]);
   } catch { /* ignore */ }
   if (!force && signature && signature === lastSignature) return;
@@ -376,6 +465,24 @@ async function onClick(ctx, event) {
     ctx.confirmClearAll();
   } else if (action === 'open-customize') {
     ctx.openColumnsModal();
+  } else if (action === 'check-updates') {
+    try {
+      const state = await api.updates.check();
+      if (state) applyUpdateState(state);
+    } catch (err) {
+      toast(cleanError(err), 'error');
+    }
+  } else if (action === 'open-update') {
+    openUpdateModal();
+  } else if (action === 'open-updates-folder') {
+    try { await api.updates.openFolder(); } catch (err) { toast(cleanError(err), 'error'); }
+  } else if (action === 'unskip-update') {
+    try {
+      const state = await api.updates.unskip();
+      if (state) applyUpdateState(state);
+    } catch (err) {
+      toast(cleanError(err), 'error');
+    }
   }
 }
 

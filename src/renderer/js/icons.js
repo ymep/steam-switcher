@@ -62,6 +62,11 @@ const ICONS = {
   cloud: '<path d="M17.5 19H9a5 5 0 1 1 .9-9.9A6.5 6.5 0 0 1 21 11.5 4 4 0 0 1 17.5 19Z"/>',
   history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
   terminal: '<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>',
+  tag: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8Z"/><circle cx="7" cy="7" r="1.4" fill="currentColor" stroke="none"/>',
+  shuffle: '<path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="m15 15 6 6"/><path d="m4 4 5 5"/>',
+  'arrow-up-circle': '<circle cx="12" cy="12" r="9"/><path d="M12 16V8M8.5 11.5 12 8l3.5 3.5"/>',
+  heart: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.2l7.8-7.7 1-1.1a5.5 5.5 0 0 0 0-7.8Z"/>',
+  wand: '<path d="m15 4 5 5"/><path d="M3 21 16.5 7.5"/><path d="M14 2v4M22 8h-4M6 2v2M4 6h2"/>',
 };
 
 export function icon(name, size = 18, className = '') {

@@ -9,6 +9,9 @@ const { _electron: electron } = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const http = require('node:http');
+const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 
 const ROOT = path.resolve(__dirname, '..');
 const { connectCacheKey } = require('../src/main/steamLogin');
@@ -208,6 +211,239 @@ function profileMock({ vacBanned, vacLive, vacUntil = '', name }) {
   };
 }
 
+/* -------------------------------------------------------------------------- */
+/*  Mock-сервер GitHub Releases для проверки автообновления                   */
+/* -------------------------------------------------------------------------- */
+
+function startMockUpdateServer() {
+  return new Promise((resolve, reject) => {
+    const payload = Buffer.alloc(512 * 1024);
+    for (let i = 0; i < payload.length; i += 1) payload[i] = (i * 31 + (i >> 8) * 17) & 0xff;
+    const sha256 = crypto.createHash('sha256').update(payload).digest('hex');
+    const slowMs = 55;
+    const chunk = 16384;
+    const stats = { checks: 0, assetRequests: 0, completedAssets: 0, abortedAssets: 0 };
+
+    const server = http.createServer((req, res) => {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      const port = server.address().port;
+      const base = `http://127.0.0.1:${port}`;
+      if (url.pathname === '/latest' || url.pathname === '/latest-bad') {
+        stats.checks += 1;
+        const bad = url.pathname === '/latest-bad';
+        const release = {
+          tag_name: 'v9.9.9',
+          name: 'Steam Switcher 9.9.9 · mock',
+          draft: false,
+          prerelease: false,
+          body: '## Что нового\n- **Автообновление** через GitHub Releases\n- Генератор ников `nicks` под вайб аватарки\n\n### Исправления\n1. Мелкие правки интерфейса\n\n[Страница релиза](https://example.com/release)',
+          html_url: 'https://github.com/ymep/steam-switcher/releases/tag/v9.9.9',
+          published_at: '2026-12-20T10:00:00Z',
+          assets: [
+            {
+              name: 'Steam-Switcher-9.9.9-portable-x64.exe',
+              size: payload.length,
+              digest: `sha256:${bad ? '0'.repeat(64) : sha256}`,
+              browser_download_url: `${base}/asset`,
+            },
+            {
+              name: 'Steam-Switcher-9.9.9-setup-x64.exe',
+              size: 1024,
+              digest: '',
+              browser_download_url: `${base}/asset-setup`,
+            },
+          ],
+        };
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify(release));
+        return;
+      }
+      if (url.pathname === '/asset') {
+        stats.assetRequests += 1;
+        res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': String(payload.length), 'Cache-Control': 'no-store' });
+        let offset = 0;
+        let timer = null;
+        let closed = false;
+        const stop = () => {
+          if (closed) return;
+          closed = true;
+          if (timer) clearTimeout(timer);
+          if (offset < payload.length) stats.abortedAssets += 1;
+        };
+        const send = () => {
+          if (closed) return;
+          if (offset >= payload.length) {
+            stats.completedAssets += 1;
+            res.end();
+            return;
+          }
+          const end = Math.min(payload.length, offset + chunk);
+          res.write(payload.subarray(offset, end));
+          offset = end;
+          timer = setTimeout(send, slowMs);
+        };
+        req.on('close', stop);
+        res.on('close', stop);
+        send();
+        return;
+      }
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.end('not found');
+    });
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const port = server.address().port;
+      resolve({ server, base: `http://127.0.0.1:${port}`, payload, sha256, stats });
+    });
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Генерация PNG-аватарок для ник-генератора                                 */
+/* -------------------------------------------------------------------------- */
+
+let crcTable = null;
+function crc32(buf) {
+  if (!crcTable) {
+    crcTable = new Uint32Array(256);
+    for (let n = 0; n < 256; n += 1) {
+      let c = n;
+      for (let k = 0; k < 8; k += 1) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      crcTable[n] = c >>> 0;
+    }
+  }
+  let crc = 0xffffffff;
+  for (let i = 0; i < buf.length; i += 1) crc = crcTable[(crc ^ buf[i]) & 0xff] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type, data) {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const typeBuf = Buffer.from(type, 'ascii');
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
+  return Buffer.concat([len, typeBuf, data, crcBuf]);
+}
+
+function clamp255(value) {
+  return Math.max(0, Math.min(255, Math.round(value)));
+}
+
+function makePng(width, height, paint) {
+  const stride = width * 4;
+  const raw = Buffer.alloc((stride + 1) * height);
+  for (let y = 0; y < height; y += 1) {
+    const rowStart = y * (stride + 1);
+    raw[rowStart] = 0;
+    for (let x = 0; x < width; x += 1) {
+      const color = paint(x, y, width, height);
+      const off = rowStart + 1 + x * 4;
+      raw[off] = clamp255(color[0]);
+      raw[off + 1] = clamp255(color[1]);
+      raw[off + 2] = clamp255(color[2]);
+      raw[off + 3] = clamp255(color[3] ?? 255);
+    }
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', zlib.deflateSync(raw, { level: 6 })),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+function hslToRgb(h, s, l) {
+  const hue = ((h % 360) + 360) % 360 / 360;
+  const sat = Math.max(0, Math.min(1, s));
+  const lig = Math.max(0, Math.min(1, l));
+  if (sat === 0) { const v = lig * 255; return [v, v, v]; }
+  const q = lig < 0.5 ? lig * (1 + sat) : lig + sat - lig * sat;
+  const p = 2 * lig - q;
+  const channel = (t) => {
+    let tt = t;
+    if (tt < 0) tt += 1;
+    if (tt > 1) tt -= 1;
+    if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+    if (tt < 1 / 2) return q;
+    if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+    return p;
+  };
+  return [channel(hue + 1 / 3) * 255, channel(hue) * 255, channel(hue - 1 / 3) * 255];
+}
+
+function writeAvatarFixtures(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  const writePng = (name, png) => fs.writeFileSync(path.join(dir, name), png);
+
+  // Тёмная готика: почти чёрный фиолетовый фон, бледное лицо, неоново-розовое кольцо.
+  writePng('gothic-princess.png', makePng(96, 96, (x, y, w, h) => {
+    const dx = (x - w * 0.5) / (w * 0.5);
+    const dy = (y - h * 0.55) / (h * 0.5);
+    const d = Math.sqrt(dx * dx + dy * dy);
+    const wave = 0.5 + 0.5 * Math.sin((x * 0.9 + y * 0.5) / 7);
+    if (d < 0.24) return [226 + wave * 20, 206 + wave * 16, 224 + wave * 18, 255];
+    if (d < 0.32) return [244, 58, 168, 255];
+    if (d < 0.5) return [42 + wave * 32, 14 + wave * 12, 78 + wave * 52, 255];
+    return [16 + wave * 16, 6 + wave * 6, 34 + wave * 28, 255];
+  }));
+
+  // Тёплый закат: оранжево-розовый градиент и солнце.
+  writePng('warm-sunset.png', makePng(96, 96, (x, y, w, h) => {
+    const t = y / h;
+    const sun = Math.hypot(x - w * 0.5, y - h * 0.42) < w * 0.2;
+    if (sun) return [255, 236, 158, 255];
+    const r = 255 - t * 18;
+    const g = 150 + (1 - t) * 82;
+    const b = 76 + Math.sin(t * Math.PI) * 60;
+    return [r, g, b, 255];
+  }));
+
+  // Неон-кибер: тёмно-синий фон, бирюзовые и маджентовые полосы.
+  writePng('neon-cyber.png', makePng(96, 96, (x, y) => {
+    const stripe = Math.floor((x + y * 0.6) / 9) % 3;
+    if (stripe === 0) return [14, 232, 255, 255];
+    if (stripe === 1) return [255, 38, 214, 255];
+    return [10, 14, 46, 255];
+  }));
+
+  // Лес/природа: зелёные оттенки, рыжие пятна лисы, светлые блики.
+  writePng('forest-fox.png', makePng(96, 96, (x, y, w, h) => {
+    const dx = (x - w * 0.5) / w;
+    const dy = (y - h * 0.52) / h;
+    const d = Math.hypot(dx, dy);
+    if (d < 0.22) return [224, 128, 58, 255];
+    if (d < 0.3) return [246, 236, 214, 255];
+    const wave = 0.5 + 0.5 * Math.sin(x / 6 + y / 8);
+    return [34 + wave * 46, 118 + wave * 72, 46 + wave * 34, 255];
+  }));
+
+  // Уникальное имя для проверки поиска.
+  writePng('zzz-special.png', makePng(64, 64, (x, y, w, h) => {
+    const wave = 0.5 + 0.5 * Math.sin((x + y) / 5);
+    return [22 + wave * 30, 168 + wave * 48, 190 + wave * 46, 255];
+  }));
+
+  // 25 разноцветных аватарок, чтобы проверить пагинацию (24 на странице).
+  for (let i = 0; i < 25; i += 1) {
+    const hue = (i * 47 + 13) % 360;
+    const sat = 0.42 + (i % 5) * 0.12;
+    const lig = 0.3 + (i % 4) * 0.11;
+    const png = makePng(48, 48, (x, y, w, h) => {
+      const ring = Math.hypot(x - w / 2, y - h / 2) / (w / 2);
+      const band = Math.sin(ring * Math.PI * 3 + i);
+      const [r, g, b] = hslToRgb(hue + band * 26 + (y / h) * 20, sat, Math.min(0.92, Math.max(0.08, lig + band * 0.09)));
+      return [r, g, b, 255];
+    });
+    writePng(`misc-${String(i + 6).padStart(2, '0')}.png`, png);
+  }
+}
+
 async function main() {
   const fixtures = makeFixtures();
   const logs = [];
@@ -226,6 +462,7 @@ async function main() {
       STEAM_SWITCHER_E2E: '1',
       STEAM_SWITCHER_LOCAL_VDF: path.join(fixtures.steamDir, 'local.vdf'),
       STEAM_SWITCHER_NO_TOKEN_FETCH: '1',
+      STEAM_SWITCHER_UPDATE_FEED: 'off',
     },
     timeout: 60000,
   });
@@ -254,6 +491,7 @@ async function main() {
     await page.waitForFunction(() => document.querySelectorAll('.toast').length === 0, null, { timeout });
   };
   const switchModalTitle = (page) => page.locator('#switch-title').innerText();
+  let mockUpdateServer = null;
 
   try {
     await app.firstWindow({ timeout: 30000 });
@@ -1598,7 +1836,354 @@ async function main() {
     await mainPage.waitForFunction(() => document.querySelectorAll('#accounts-region tr.account-row').length === 0 && /Пока нет аккаунтов/.test(document.querySelector('#accounts-region')?.textContent || ''), null, { timeout: 6000 });
     assert.equal(await mainPage.locator('#nav-count').innerText(), '0');
 
-    console.log('14. Проверка логов');
+    console.log('14. Автообновление: mock GitHub Releases, прогресс, отмена, пропуск и ошибка digest');
+    const pkgVersion = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
+    const mock = await startMockUpdateServer();
+    mockUpdateServer = mock.server;
+    const setFeed = async (feed) => {
+      await mainPage.evaluate((value) => window.switcher.app.updateSettings({ updateFeed: value }), feed);
+      await mainPage.waitForTimeout(140);
+    };
+    const updatesDir = path.join(fixtures.userData, 'updates');
+    const mockAssetFile = path.join(updatesDir, 'Steam-Switcher-9.9.9-portable-x64.exe');
+    fs.rmSync(updatesDir, { recursive: true, force: true });
+    await setFeed(`${mock.base}/latest`);
+    await mainPage.click('.nav-item[data-route="settings"]');
+    await mainPage.waitForSelector('#settings-updates-card', { timeout: 6000 });
+    const updCardText = await mainPage.locator('#settings-updates-card').innerText();
+    assert.match(updCardText, /(^|\n)Обновления(\n|$)/, 'карточка «Обновления» в настройках');
+    assert.ok(updCardText.includes(`v${pkgVersion}`), 'текущая версия в карточке обновлений');
+    assert.match(updCardText, /Запуск из исходников/, 'тип установки — dev');
+    assert.match(updCardText, /Проверка ещё не выполнялась/, 'начальный статус обновлений');
+    assert.equal(await mainPage.locator('#settings-updates-card [data-setting="autoUpdateCheck"]').count(), 1, 'переключатель автообновлений');
+    assert.equal(await mainPage.locator('#title-update-pill').evaluate((el) => el.classList.contains('hidden')), true, 'pill скрыт до проверки');
+
+    await mainPage.click('[data-settings-action="check-updates"]');
+    await mainPage.waitForFunction(() => {
+      const pill = document.getElementById('title-update-pill');
+      return pill && !pill.classList.contains('hidden')
+        && /Доступно обновление v9\.9\.9/.test(document.getElementById('title-update-text')?.textContent || '');
+    }, null, { timeout: 15000 });
+    await mainPage.waitForSelector('#settings-updates-card .update-settings-line.is-ready', { timeout: 5000 });
+    assert.match(await mainPage.locator('#settings-updates-card').innerText(), /Доступно обновление v9\.9\.9/);
+    assert.equal(await mainPage.locator('#settings-updates-card [data-settings-action="open-update"]').count(), 1);
+    assert.equal(await mainPage.locator('#settings-updates-card [data-settings-action="open-updates-folder"]').count(), 1);
+    await shot(mainPage, '20-settings-update-available.png');
+
+    await mainPage.click('#title-update-pill');
+    await mainPage.waitForSelector('.update-modal[data-update-status="available"]', { timeout: 5000 });
+    const updateModalText = await mainPage.locator('.update-modal').innerText();
+    assert.ok(updateModalText.includes(`v${pkgVersion}`) && updateModalText.includes('v9.9.9'), 'версии в модалке обновления');
+    assert.equal(await mainPage.locator('.update-notes h4').first().innerText(), 'Что нового');
+    assert.equal(await mainPage.locator('.update-notes h5').first().innerText(), 'Исправления');
+    assert.ok(await mainPage.locator('.update-notes li').count() >= 3, 'список изменений отрендерен');
+    assert.equal(await mainPage.locator('.update-notes strong').first().innerText(), 'Автообновление');
+    assert.equal(await mainPage.locator('.update-notes code').first().innerText(), 'nicks');
+    assert.equal(await mainPage.locator('.update-notes a[data-update-link]').first().getAttribute('data-update-link'), 'https://example.com/release');
+    assert.match(updateModalText, /Steam-Switcher-9\.9\.9-portable-x64\.exe/);
+    assert.equal(await mainPage.locator('.update-modal [data-update-action="skip"]').count(), 1);
+    assert.equal(await mainPage.locator('.update-modal [data-update-action="open-release"]').count(), 1);
+    assert.equal(await mainPage.locator('.update-modal [data-update-action="download"]').count(), 1);
+    await shot(mainPage, '21-update-modal-available.png');
+
+    // Загрузка: прогресс, процент в pill и отмена без ошибки.
+    await mainPage.click('.update-modal [data-update-action="download"]');
+    await mainPage.waitForSelector('.update-modal[data-update-status="downloading"] .update-progress-bar', { timeout: 8000 });
+    await mainPage.waitForFunction(() => parseFloat(document.querySelector('.update-modal [data-update-progress]')?.dataset.percent || '0') >= 12, null, { timeout: 8000 });
+    const dlPercent = parseFloat(await mainPage.locator('.update-modal [data-update-progress]').getAttribute('data-percent'));
+    assert.ok(dlPercent >= 12 && dlPercent < 100, `процент загрузки растёт: ${dlPercent}`);
+    await mainPage.waitForFunction(() => /Загрузка обновления \d+%/.test(document.getElementById('title-update-text')?.textContent || ''), null, { timeout: 4000 });
+    assert.equal(await mainPage.locator('.update-modal [data-update-action="cancel"]').count(), 1, 'кнопка отмены загрузки');
+    await shot(mainPage, '22-update-downloading.png');
+    await mainPage.click('.update-modal [data-update-action="cancel"]');
+    await mainPage.waitForSelector('.update-modal[data-update-status="available"]', { timeout: 8000 });
+    assert.equal(await mainPage.locator('.update-modal .update-error').count(), 0, 'отмена загрузки без ошибки');
+    assert.equal(await mainPage.locator('.update-modal [data-update-action="download"]').count(), 1);
+    assert.equal(fs.existsSync(`${mockAssetFile}.part`), false, 'временный .part удалён после отмены');
+    assert.equal(fs.existsSync(mockAssetFile), false, 'файл не создан после отмены');
+    assert.ok(mock.stats.abortedAssets >= 1, 'сервер зафиксировал прерванную загрузку');
+
+    // Пропуск версии и возврат к обновлению из настроек.
+    await mainPage.click('.update-modal [data-update-action="skip"]');
+    await mainPage.waitForSelector('.update-modal', { state: 'detached', timeout: 5000 });
+    await mainPage.waitForFunction(() => document.getElementById('title-update-pill')?.classList.contains('hidden'), null, { timeout: 5000 });
+    await mainPage.waitForSelector('#settings-updates-card .update-skipped-note', { timeout: 5000 });
+    assert.match(await mainPage.locator('#settings-updates-card .update-skipped-note').innerText(), /Версия v9\.9\.9 пропущена/);
+    assert.equal((await app.evaluate(() => global.__steamSwitcherTest.getUpdaterState())).skipped, true);
+    await shot(mainPage, '23-settings-update-skipped.png');
+    await mainPage.click('[data-settings-action="unskip-update"]');
+    await mainPage.waitForFunction(() => {
+      const pill = document.getElementById('title-update-pill');
+      return pill && !pill.classList.contains('hidden') && /Доступно обновление v9\.9\.9/.test(document.getElementById('title-update-text')?.textContent || '');
+    }, null, { timeout: 6000 });
+    await mainPage.waitForFunction(() => !document.querySelector('#settings-updates-card .update-skipped-note'), null, { timeout: 5000 });
+    assert.equal((await app.evaluate(() => global.__steamSwitcherTest.getUpdaterState())).skipped, false);
+
+    // Полная загрузка и проверка sha256.
+    await mainPage.click('#title-update-pill');
+    await mainPage.waitForSelector('.update-modal[data-update-status="available"]', { timeout: 5000 });
+    await mainPage.click('.update-modal [data-update-action="download"]');
+    await mainPage.waitForSelector('.update-modal[data-update-status="downloaded"]', { timeout: 30000 });
+    await mainPage.waitForFunction(() => /Обновление v9\.9\.9 готово/.test(document.getElementById('title-update-text')?.textContent || ''), null, { timeout: 5000 });
+    assert.equal(await mainPage.locator('.update-modal .update-progress-bar.done').count(), 1, 'прогресс завершён');
+    assert.equal(await mainPage.locator('.update-modal [data-update-action="install"]').count(), 0, 'в dev-сборке автоустановка не предлагается');
+    assert.match(await mainPage.locator('.update-modal [data-update-action="open-release"]').innerText(), /Скачать вручную на GitHub/);
+    assert.equal(await mainPage.locator('.update-modal [data-update-action="open-folder"]').count(), 1);
+    assert.equal(fs.existsSync(`${mockAssetFile}.part`), false, '.part переименован');
+    assert.equal(fs.statSync(mockAssetFile).size, mock.payload.length, 'размер скачанного файла');
+    assert.equal(crypto.createHash('sha256').update(fs.readFileSync(mockAssetFile)).digest('hex'), mock.sha256, 'sha256 скачанного файла');
+    const downloadedState = await app.evaluate(() => global.__steamSwitcherTest.getUpdaterState());
+    assert.equal(downloadedState.status, 'downloaded');
+    assert.equal(downloadedState.downloadPath, mockAssetFile);
+    assert.equal(downloadedState.canAutoInstall, false);
+    assert.equal(downloadedState.kind, 'dev');
+    assert.ok(mock.stats.completedAssets >= 1, 'сервер отдал файл целиком');
+    await shot(mainPage, '24-update-downloaded.png');
+
+    const installError = await mainPage.evaluate(async () => {
+      try { await window.switcher.updates.install(); return ''; } catch (err) { return String(err && err.message ? err.message : err); }
+    });
+    assert.match(installError, /Автоустановка недоступна/, 'dev-сборка не устанавливает обновление сама');
+    assert.equal((await app.evaluate(() => global.__steamSwitcherTest.getUpdaterState())).status, 'downloaded', 'статус остался downloaded');
+
+    await mainPage.keyboard.press('Escape');
+    await mainPage.waitForSelector('.update-modal', { state: 'detached', timeout: 5000 });
+
+    // Повреждённый файл: несовпадение контрольной суммы.
+    await setFeed(`${mock.base}/latest-bad`);
+    await mainPage.click('[data-settings-action="check-updates"]');
+    await mainPage.waitForFunction(() => {
+      const pill = document.getElementById('title-update-pill');
+      return pill && !pill.classList.contains('hidden') && /Доступно обновление v9\.9\.9/.test(document.getElementById('title-update-text')?.textContent || '');
+    }, null, { timeout: 15000 });
+    await mainPage.click('#title-update-pill');
+    await mainPage.waitForSelector('.update-modal[data-update-status="available"]', { timeout: 5000 });
+    await mainPage.click('.update-modal [data-update-action="download"]');
+    await mainPage.waitForSelector('.update-modal[data-update-status="available"] .update-error', { timeout: 30000 });
+    const digestError = await mainPage.locator('.update-modal .update-error').innerText();
+    assert.match(digestError, /контрольная сумма/, 'ошибка контрольной суммы показана');
+    const badState = await app.evaluate(() => global.__steamSwitcherTest.getUpdaterState());
+    assert.equal(badState.status, 'available');
+    assert.equal(badState.errorCode, 'DIGEST_MISMATCH');
+    assert.equal(fs.existsSync(`${mockAssetFile}.part`), false, '.part удалён после ошибки digest');
+    assert.equal(crypto.createHash('sha256').update(fs.readFileSync(mockAssetFile)).digest('hex'), mock.sha256, 'прежний файл не повреждён');
+    await shot(mainPage, '25-update-digest-error.png');
+    await mainPage.click('.update-modal .modal-close');
+    await mainPage.waitForSelector('.update-modal', { state: 'detached', timeout: 5000 });
+    await waitNoToasts(mainPage);
+
+    // Возвращаем ленту в off (как в остальных e2e-сценариях).
+    await setFeed('');
+    await mainPage.waitForFunction(() => {
+      const pill = document.getElementById('title-update-pill');
+      return pill && pill.classList.contains('hidden');
+    }, null, { timeout: 5000 });
+    await mainPage.waitForFunction(() => /Проверка ещё не выполнялась/.test(document.getElementById('settings-updates-card')?.textContent || ''), null, { timeout: 5000 });
+
+    console.log('15. Ник-генератор: папка аватарок, вайбы, стиль, избранное и пагинация');
+    const nicksDir = path.join(OUT, 'e2e-nicks');
+    fs.rmSync(nicksDir, { recursive: true, force: true });
+    writeAvatarFixtures(nicksDir);
+    assert.equal(fs.readdirSync(nicksDir).filter((name) => name.endsWith('.png')).length, 30, '30 фикстур-аватарок');
+    await app.evaluate(({ dialog }, dir) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });
+    }, nicksDir);
+    await mainPage.click('.nav-item[data-route="nicks"]');
+    await mainPage.waitForSelector('.nicks-empty', { timeout: 6000 });
+    assert.equal(await mainPage.locator('.page-title').innerText(), 'Ник-генератор');
+    assert.equal(await mainPage.locator('.nav-item[data-route="nicks"].active').count(), 1, 'пункт навигации активен');
+    assert.equal(await mainPage.locator('.nicks-empty [data-nicks-action="choose-folder"]').count(), 1);
+    assert.equal(await mainPage.locator('#settings-updates-card').count(), 0);
+    await shot(mainPage, '26-nicks-empty.png');
+
+    await mainPage.click('.nicks-empty [data-nicks-action="choose-folder"]');
+    await mainPage.waitForFunction(() => document.querySelectorAll('#nicks-grid .nick-card').length > 0, null, { timeout: 60000 });
+    await mainPage.waitForFunction(() => !document.querySelector('[data-nicks-progress]') && document.querySelectorAll('#nicks-grid .nick-card').length === 24 && !!document.querySelector('[data-nicks-action="load-more"]'), null, { timeout: 60000 });
+    const nicksStatsText = await mainPage.locator('.nicks-folder-stats').innerText();
+    assert.match(nicksStatsText, /30 аватарок/, 'счётчик аватарок');
+    assert.equal(await mainPage.locator('.nicks-folder-path').innerText(), nicksDir);
+    assert.match(await mainPage.locator('.nicks-folder-stats').innerText(), /вайб/, 'счётчик вайбов');
+    assert.equal(await mainPage.locator('#nicks-grid .nick-card').count(), 24, 'на первой странице 24 карточки');
+    assert.match(await mainPage.locator('#nicks-more').innerText(), /Показать ещё\s*6/, 'кнопка «Показать ещё» с остатком');
+    // Миниатюры ленивые: сначала проверяем верхний ряд, затем прокручиваем сетку до конца.
+    await mainPage.waitForFunction(() => {
+      const imgs = Array.from(document.querySelectorAll('#nicks-grid .nick-thumb'));
+      return imgs.length === 24 && imgs.slice(0, 6).every((img) => img.complete && img.naturalWidth === 160);
+    }, null, { timeout: 10000 });
+    assert.equal(await mainPage.evaluate(() => Array.from(document.querySelectorAll('#nicks-grid .nick-thumb')).every((img) => /^app:\/\/nicks\/[a-f0-9]+\.jpg$/.test(img.getAttribute('src') || ''))), true, 'у всех миниатюр адреса app://nicks');
+    await mainPage.locator('#nicks-grid .nick-card').last().scrollIntoViewIfNeeded();
+    await mainPage.waitForFunction(() => {
+      const imgs = Array.from(document.querySelectorAll('#nicks-grid .nick-thumb'));
+      return imgs.length === 24 && imgs.every((img) => img.complete && img.naturalWidth === 160);
+    }, null, { timeout: 10000 });
+    await mainPage.locator('.page-head').scrollIntoViewIfNeeded();
+    const gridNicks = await mainPage.evaluate(() => {
+      const all = [];
+      let minPerCard = Infinity;
+      for (const card of document.querySelectorAll('#nicks-grid .nick-card')) {
+        const texts = Array.from(card.querySelectorAll('.nick-text')).map((el) => el.textContent);
+        minPerCard = Math.min(minPerCard, texts.length);
+        all.push(...texts);
+      }
+      return { unique: Array.from(new Set(all)), minPerCard };
+    });
+    assert.ok(gridNicks.minPerCard >= 3, `в каждой карточке есть ники: ${gridNicks.minPerCard}`);
+    assert.ok(gridNicks.unique.length >= 96, `уникальных ников достаточно: ${gridNicks.unique.length}`);
+    assert.equal(gridNicks.unique.every((nick) => nick.length > 0 && nick.length <= 24), true, 'длина ников ≤ 24 символов');
+    assert.equal(gridNicks.unique.every((nick) => Buffer.byteLength(nick, 'utf8') <= 32), true, 'длина ников ≤ 32 байт UTF-8');
+    assert.ok(await mainPage.locator('.nicks-chip[data-nicks-vibe]').count() >= 4, 'чипы вайбов с количеством');
+    assert.match((await mainPage.locator('.nicks-chip.active').innerText()).replace(/\s+/g, ' '), /Все\s*30/);
+    assert.equal(await mainPage.locator('#nicks-grid [data-nicks-action="reroll-item"]').count(), 24, 'кнопка «Ещё варианты» на карточках');
+    assert.equal(await mainPage.locator('#nicks-style #nicks-profile').count(), 1, 'поле «Твой стиль»');
+    assert.equal(await mainPage.locator('#nicks-head-actions [data-nicks-action="refresh"]').count(), 1);
+    assert.equal(await mainPage.locator('#nicks-head-actions [data-nicks-action="choose-folder"]').count(), 1);
+    await shot(mainPage, '27-nicks-grid.png');
+
+    const cardOrder = () => mainPage.evaluate(() => Array.from(document.querySelectorAll('#nicks-grid .nick-card')).map((el) => el.dataset.nickCard));
+    const nameOrder = await cardOrder();
+
+    // Поиск по имени файла.
+    await mainPage.fill('#nicks-search', 'zzz');
+    await mainPage.waitForFunction(() => document.querySelectorAll('#nicks-grid .nick-card').length === 1 && (document.querySelector('#nicks-grid .nick-card')?.dataset.nickCard || '').includes('zzz-special'), null, { timeout: 8000 });
+    assert.equal(await mainPage.locator('#nicks-grid .nick-card-name').innerText(), 'zzz-special.png');
+    await mainPage.fill('#nicks-search', '');
+    await mainPage.waitForFunction((first) => {
+      const order = Array.from(document.querySelectorAll('#nicks-grid .nick-card')).map((el) => el.dataset.nickCard);
+      return order.length === 24 && order.join('|') === first;
+    }, nameOrder.join('|'), { timeout: 8000 });
+
+    // Фильтр по вайбу.
+    const vibeChips = await mainPage.evaluate(() => Array.from(document.querySelectorAll('.nicks-chip[data-nicks-vibe]'))
+      .filter((el) => el.dataset.nicksVibe)
+      .map((el) => ({ id: el.dataset.nicksVibe, count: Number(el.querySelector('.nicks-chip-count')?.textContent || 0) }))
+      .filter((chip) => chip.count > 0 && chip.count < 30));
+    assert.ok(vibeChips.length >= 2, 'несколько вайбов с разными счётчиками');
+    const pickedVibe = vibeChips.reduce((best, item) => (item.count < best.count ? item : best), vibeChips[0]);
+    await mainPage.click(`.nicks-chip[data-nicks-vibe="${pickedVibe.id}"]`);
+    await mainPage.waitForFunction((chip) => {
+      const cards = Array.from(document.querySelectorAll('#nicks-grid .nick-card'));
+      const active = document.querySelector('.nicks-chip.active');
+      return cards.length === chip.count && active?.dataset.nicksVibe === chip.id && cards.every((card) => card.querySelector(`.vibe-${chip.id}`));
+    }, pickedVibe, { timeout: 8000 });
+    await mainPage.click('.nicks-chip[data-nicks-vibe=""]');
+    await mainPage.waitForFunction((first) => {
+      const order = Array.from(document.querySelectorAll('#nicks-grid .nick-card')).map((el) => el.dataset.nickCard);
+      return order.length === 24 && order.join('|') === first && !!document.querySelector('[data-nicks-action="load-more"]');
+    }, nameOrder.join('|'), { timeout: 8000 });
+
+    // Случайная сортировка и перемешивание ников.
+    await mainPage.click('[data-nicks-sort="random"]');
+    let randomOrder = await cardOrder();
+    let shuffleAttempts = 0;
+    while (randomOrder.join('|') === nameOrder.join('|') && shuffleAttempts < 4) {
+      await mainPage.click('[data-nicks-action="reroll"]');
+      await mainPage.waitForTimeout(350);
+      randomOrder = await cardOrder();
+      shuffleAttempts += 1;
+    }
+    assert.equal(randomOrder.length, 24, 'случайная сортировка сохраняет размер страницы');
+    assert.notEqual(randomOrder.join('|'), nameOrder.join('|'), 'порядок карточек изменился');
+    assert.equal(new Set(randomOrder).size, 24, 'в случайной выдаче нет дублей');
+    assert.equal(randomOrder.every((rel) => fs.existsSync(path.join(nicksDir, rel))), true, 'случайная выдача состоит из файлов папки');
+    await mainPage.click('[data-nicks-sort="name"]');
+    await mainPage.waitForFunction((first) => Array.from(document.querySelectorAll('#nicks-grid .nick-card')).map((el) => el.dataset.nickCard).join('|') === first, nameOrder.join('|'), { timeout: 8000 });
+
+    // «Ещё варианты» для одной карточки.
+    const firstCard = mainPage.locator('#nicks-grid .nick-card').first();
+    const nicksBefore = await firstCard.locator('.nick-text').allInnerTexts();
+    await firstCard.locator('[data-nicks-action="reroll-item"]').click();
+    await mainPage.waitForFunction((before) => {
+      const card = document.querySelector('#nicks-grid .nick-card');
+      const now = Array.from(card.querySelectorAll('.nick-text')).map((el) => el.textContent);
+      return now.join('|') !== before;
+    }, nicksBefore.join('|'), { timeout: 8000 });
+
+    // Копирование ника в буфер обмена.
+    await mainPage.waitForTimeout(450);
+    const nickToCopy = await mainPage.locator('#nicks-grid .nick-card .nick-text').first().innerText();
+    await mainPage.locator('#nicks-grid .nick-card .nick-copy').first().click();
+    await mainPage.waitForFunction((nick) => Array.from(document.querySelectorAll('.toast')).some((t) => t.textContent.includes(`Ник скопирован: ${nick}`)), nickToCopy, { timeout: 5000 });
+    const copiedNickText = await app.evaluate(({ clipboard }) => clipboard.readText());
+    assert.equal(copiedNickText, nickToCopy, 'ник скопирован в буфер обмена');
+    await waitNoToasts(mainPage);
+
+    // Избранное.
+    const favRow = mainPage.locator('#nicks-grid .nick-card').first().locator('.nick-row').first();
+    const favNick = await favRow.locator('.nick-text').innerText();
+    await favRow.locator('.nick-fav').click();
+    await mainPage.waitForSelector('.nicks-favorites .nicks-fav-item', { timeout: 5000 });
+    assert.equal(await mainPage.locator('.nicks-favorites .nicks-fav-copy').first().innerText(), favNick);
+    assert.equal(await mainPage.locator('.nicks-favorites .nicks-section-count').innerText(), '1');
+    assert.equal(await mainPage.locator('#nicks-grid .nick-card').first().locator('.nick-row').first().locator('.nick-fav.active').count(), 1, 'звезда активна');
+    await waitNoToasts(mainPage);
+    await mainPage.click('.nicks-favorites .nicks-fav-copy');
+    await mainPage.waitForFunction((nick) => Array.from(document.querySelectorAll('.toast')).some((t) => t.textContent.includes(`Ник скопирован: ${nick}`)), favNick, { timeout: 5000 });
+    await waitNoToasts(mainPage);
+
+    // Свой стиль ников.
+    const beforeProfile = await mainPage.evaluate(() => Array.from(document.querySelectorAll('#nicks-grid .nick-card')).map((card) => Array.from(card.querySelectorAll('.nick-text')).map((el) => el.textContent).join('|')).join('\n'));
+    await mainPage.fill('#nicks-profile', '2ch, милый кот, gl0wrm, xX_dark_Xx, ネコ');
+    assert.equal(await mainPage.locator('#nicks-style [data-nicks-action="save-profile"]').isEnabled(), true, 'кнопка сохранения стиля активна');
+    await mainPage.click('#nicks-style [data-nicks-action="save-profile"]');
+    await mainPage.waitForFunction(() => Array.from(document.querySelectorAll('.toast')).some((t) => t.textContent.includes('Стиль ников сохранён')), null, { timeout: 10000 });
+    const savedProfile = await mainPage.evaluate(() => window.switcher.app.updateSettings({}).then((res) => res.settings.nickProfile));
+    assert.deepEqual(savedProfile, ['2ch', 'милый кот', 'gl0wrm', 'xX_dark_Xx', 'ネコ'], 'профиль ников сохранён');
+    await mainPage.waitForFunction(() => document.querySelectorAll('#nicks-grid .nick-card').length === 24, null, { timeout: 10000 });
+    const afterProfile = await mainPage.evaluate(() => Array.from(document.querySelectorAll('#nicks-grid .nick-card')).map((card) => Array.from(card.querySelectorAll('.nick-text')).map((el) => el.textContent).join('|')).join('\n'));
+    assert.notEqual(afterProfile, beforeProfile, 'ники пересчитаны под стиль пользователя');
+    await waitNoToasts(mainPage);
+    await shot(mainPage, '28-nicks-profile-saved.png');
+
+    // «Показать ещё» — догрузка оставшихся карточек.
+    await mainPage.click('[data-nicks-action="load-more"]');
+    await mainPage.waitForFunction(() => document.querySelectorAll('#nicks-grid .nick-card').length === 30, null, { timeout: 8000 });
+    assert.equal(await mainPage.locator('#nicks-more .nicks-end').innerText(), 'Показано 30 из 30');
+    assert.equal(await mainPage.locator('[data-nicks-action="load-more"]').count(), 0);
+
+    // Пустой результат поиска и сброс фильтров.
+    await mainPage.fill('#nicks-search', 'нетакогофайла-zzz');
+    await mainPage.waitForSelector('.nicks-state-card', { timeout: 8000 });
+    assert.match(await mainPage.locator('.nicks-state-card').innerText(), /Ничего не найдено/);
+    await shot(mainPage, '29-nicks-search-empty.png');
+    await mainPage.click('.nicks-state-card [data-nicks-action="reset-filters"]');
+    await mainPage.waitForFunction(() => document.querySelectorAll('#nicks-grid .nick-card').length === 24, null, { timeout: 8000 });
+    assert.equal(await mainPage.inputValue('#nicks-search'), '', 'поиск очищен');
+
+    // Убираем из избранного и очищаем свой стиль.
+    await mainPage.click('.nicks-favorites .nicks-fav-remove');
+    await mainPage.waitForFunction(() => !document.querySelector('.nicks-favorites'), null, { timeout: 5000 });
+    assert.equal(await mainPage.locator('#nicks-grid .nick-fav.active').count(), 0, 'в избранном пусто');
+    const favStored = await mainPage.evaluate(() => window.switcher.app.updateSettings({}).then((res) => res.settings.nickFavorites));
+    assert.deepEqual(favStored, [], 'избранное очищено в настройках');
+    await mainPage.fill('#nicks-profile', '');
+    await mainPage.click('#nicks-style [data-nicks-action="save-profile"]');
+    await mainPage.waitForFunction(() => Array.from(document.querySelectorAll('.toast')).some((t) => t.textContent.includes('Стиль ников сохранён')), null, { timeout: 10000 });
+    const clearedProfile = await mainPage.evaluate(() => window.switcher.app.updateSettings({}).then((res) => res.settings.nickProfile));
+    assert.deepEqual(clearedProfile, [], 'пустой профиль сохранён');
+    await waitNoToasts(mainPage);
+
+    // Пересканирование папки.
+    await mainPage.click('#nicks-head-actions [data-nicks-action="refresh"]');
+    await mainPage.waitForFunction(() => Array.from(document.querySelectorAll('.toast')).some((t) => t.textContent.includes('Папка пересканирована')), null, { timeout: 15000 });
+    await mainPage.waitForFunction(() => !document.querySelector('[data-nicks-progress]') && document.querySelectorAll('#nicks-grid .nick-card').length === 24, null, { timeout: 30000 });
+    await waitNoToasts(mainPage);
+
+    // Английская локализация новых экранов.
+    await mainPage.click('.nav-item[data-route="settings"]');
+    await mainPage.waitForSelector('#settings-updates-card', { timeout: 5000 });
+    await mainPage.click('[data-language="en"]');
+    await mainPage.waitForFunction(() => document.querySelector('#settings-updates-card .settings-card-title')?.textContent === 'Updates', null, { timeout: 5000 });
+    assert.match(await mainPage.locator('#settings-updates-card').innerText(), /Check for updates/);
+    await mainPage.click('.nav-item[data-route="nicks"]');
+    await mainPage.waitForFunction(() => document.querySelector('.page-title')?.textContent === 'Nickname generator', null, { timeout: 5000 });
+    await mainPage.waitForFunction(() => document.querySelectorAll('#nicks-grid .nick-card').length > 0, null, { timeout: 15000 });
+    assert.match(await mainPage.locator('.nicks-folder-stats').innerText(), /30 avatars/);
+    await mainPage.click('.nav-item[data-route="settings"]');
+    await mainPage.waitForSelector('[data-language="ru"]', { timeout: 5000 });
+    await mainPage.click('[data-language="ru"]');
+    await mainPage.waitForFunction(() => document.querySelector('#settings-updates-card .settings-card-title')?.textContent === 'Обновления', null, { timeout: 5000 });
+
+    console.log('16. Проверка логов');
     const relevantLogs = logs.filter((line) => !/Autofill\./i.test(line));
     assert.deepEqual(relevantLogs, [], `Ошибки в консоли/рендерере:\n${relevantLogs.join('\n')}`);
     console.log('E2E OK');
@@ -1611,6 +2196,7 @@ async function main() {
     if (logs.length) console.error('LOGS:\n' + logs.join('\n'));
     process.exitCode = 1;
   } finally {
+    try { if (mockUpdateServer) mockUpdateServer.close(); } catch { /* ignore */ }
     try {
       const p = app.windows().find((w) => w.url().includes('index.html'));
       if (p) await p.evaluate(() => window.switcher?.app?.quit?.()).catch(() => {});

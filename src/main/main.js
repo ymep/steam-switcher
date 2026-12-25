@@ -27,6 +27,8 @@ const { readSteamAccounts } = require('./steamReader');
 const { readSteamProcesses, readRegistryAutoLoginUser } = require('./steamSwitcher');
 const { createProfileService } = require('./steamProfile');
 const { createVacLiveService } = require('./vacLive');
+const { createUpdater } = require('./updater');
+const { createNickStudio } = require('./nickStudio');
 const { registerIpc, buildDataPayload, buildTrayData } = require('./ipc');
 
 const TRAY_WIDTH = 388;
@@ -51,6 +53,15 @@ function registerAppProtocol() {
         if (!avatarsDir || !/^[a-zA-Z0-9._-]+$/.test(name)) return new Response('Not found', { status: 404 });
         const filePath = path.normalize(path.join(avatarsDir, name));
         const prefix = avatarsDir.endsWith(path.sep) ? avatarsDir : avatarsDir + path.sep;
+        if (!filePath.startsWith(prefix)) return new Response('Forbidden', { status: 403 });
+        return await net.fetch(pathToFileURL(filePath).toString());
+      }
+      if (url.host === 'nicks') {
+        // Миниатюры ник-генератора: app://nicks/<file>
+        const name = decodeURIComponent(url.pathname.replace(/^\/+/, ''));
+        if (!nicksThumbsDir || !/^[a-zA-Z0-9._-]+$/.test(name)) return new Response('Not found', { status: 404 });
+        const filePath = path.normalize(path.join(nicksThumbsDir, name));
+        const prefix = nicksThumbsDir.endsWith(path.sep) ? nicksThumbsDir : nicksThumbsDir + path.sep;
         if (!filePath.startsWith(prefix)) return new Response('Forbidden', { status: 403 });
         return await net.fetch(pathToFileURL(filePath).toString());
       }
@@ -103,8 +114,11 @@ let broadcastTimer = null;
 let persistTimer = null;
 let trayHeight = TRAY_DEFAULT_HEIGHT;
 let avatarsDir = '';
+let nicksThumbsDir = '';
 let profileService = null;
 let vacLiveService = null;
+let updater = null;
+let nickStudio = null;
 
 function iconPath(name) {
   return path.join(ASSETS_DIR, name);
@@ -424,6 +438,8 @@ function closeMain() {
 function quitApp() {
   isQuitting = true;
   flushVaultPersist();
+  try { updater?.stopAutoCheck(); } catch { /* ignore */ }
+  try { nickStudio?.destroy(); } catch { /* ignore */ }
   app.quit();
 }
 
@@ -649,6 +665,7 @@ function flushVaultPersist() {
 
 async function bootstrapApp() {
   Menu.setApplicationMenu(null);
+  nicksThumbsDir = path.join(app.getPath('userData'), 'nicks', 'thumbs');
   registerAppProtocol();
 
   const userData = app.getPath('userData');
@@ -713,6 +730,36 @@ async function bootstrapApp() {
     logger: (err) => console.error('vac live:', err?.message || err),
   });
 
+  // Автообновление через GitHub Releases: собственная проверка, загрузка и установка.
+  updater = createUpdater({
+    app,
+    userDataDir: userData,
+    env: process.env,
+    arch: process.arch === 'ia32' ? 'ia32' : 'x64',
+    quitApp: () => quitApp(),
+    notify: (title, body) => notify(title, body),
+    openExternal: (url) => shell.openExternal(url),
+    onState: (state) => { sendToWindow(mainWindow, 'updates:state', state); },
+    logger: (err) => console.error('updater:', err?.message || err),
+  });
+  updater.configure({
+    autoUpdateCheck: store.settings.autoUpdateCheck !== false,
+    updateFeed: store.settings.updateFeed || '',
+    skippedUpdateVersion: store.settings.skippedUpdateVersion || '',
+  });
+
+  // Ник-генератор под аватарку: фоновая индексация выбранной папки с картинками.
+  nickStudio = createNickStudio({
+    userDataDir: userData,
+    nativeImage,
+    getProfile: () => store.settings.nickProfile,
+    onProgress: (progress) => sendToWindow(mainWindow, 'nicks:index-progress', progress),
+    logger: (err) => console.error('nick studio:', err?.message || err),
+  });
+  if (store.settings.nickFolder) {
+    try { nickStudio.setFolder(store.settings.nickFolder); } catch (err) { console.error('nick studio folder:', err?.message || err); }
+  }
+
   const ctx = {
     app,
     ipcMain,
@@ -735,6 +782,17 @@ async function bootstrapApp() {
     buildTrayData: trayData,
     applyTheme,
     profileService,
+    updater,
+    nickStudio,
+    configureUpdater: (settings) => {
+      if (!updater) return;
+      const patch = settings && typeof settings === 'object' ? settings : {};
+      updater.configure(patch);
+      if (Object.prototype.hasOwnProperty.call(patch, 'autoUpdateCheck')) {
+        if (patch.autoUpdateCheck) updater.scheduleAutoCheck();
+        else updater.stopAutoCheck();
+      }
+    },
     requestProfiles: (accountIds, options) => {
       if (Array.isArray(accountIds)) {
         profileService?.requestRefresh(accountIds, options);
@@ -755,12 +813,20 @@ async function bootstrapApp() {
   };
 
   registerIpc(ctx);
-  app.on('before-quit', () => { closeSplashWindow(); flushVaultPersist(); });
+  app.on('before-quit', () => {
+    closeSplashWindow();
+    flushVaultPersist();
+    try { updater?.stopAutoCheck(); } catch { /* ignore */ }
+    try { nickStudio?.destroy(); } catch { /* ignore */ }
+  });
 
   createSplashWindow();
   createMainWindow();
   createTray();
   createTrayWindow();
+
+  // Отложенная авто-проверка обновлений (2800 мс по умолчанию, затем каждые 6 часов).
+  try { updater.scheduleAutoCheck(); } catch (err) { console.error('updater schedule:', err?.message || err); }
 
   // После старта подтягиваем профили для уже сохранённых аккаунтов, затем VAC Live по учётным данным.
   setTimeout(() => {
@@ -776,6 +842,9 @@ async function bootstrapApp() {
       showMain,
       getSteamStatus,
       getTrayWindow: () => trayWindow,
+      getUpdaterState: () => (updater ? updater.state() : null),
+      getNickState: () => (nickStudio ? nickStudio.getState() : null),
+      flushNickStudio: () => { try { nickStudio?.flushSave(); return true; } catch { return false; } },
       setMockProfile: (login, profile, avatarBase64) => {
         const account = store.accounts.find((item) => item.login === login);
         if (!account) return false;

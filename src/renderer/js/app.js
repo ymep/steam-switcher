@@ -12,6 +12,10 @@ import {
 } from './views/accounts.js';
 import { importView } from './views/import.js';
 import { settingsView } from './views/settings.js';
+import { nicksView } from './views/nicks.js';
+import {
+  initUpdateUi, applyUpdateState, getUpdateState, openUpdateModal, closeUpdateModal, isUpdateModalOpen, isUpdateBusy,
+} from './updateUi.js';
 import { colorTriggerHtml, openColorPicker, closeColorPicker } from './colorpicker.js';
 import { selectTriggerHtml, openSelectMenu, closeSelectMenu, updateSelectTrigger } from './dropdown.js';
 import { enableSortable } from './sortable.js';
@@ -19,6 +23,7 @@ import { enableSortable } from './sortable.js';
 const views = {
   accounts: accountsView,
   import: importView,
+  nicks: nicksView,
   settings: settingsView,
 };
 
@@ -304,6 +309,8 @@ const ctx = {
   refreshProfiles,
   changeTheme,
   previewAccent,
+  getUpdateState,
+  openUpdateModal,
   refreshView: () => { if (views[state.route]?.update) views[state.route].update(ctx); },
 };
 
@@ -316,6 +323,7 @@ function applyPayload(payload, initial = false) {
   if (payload.settings) state.settings = { ...state.settings, ...payload.settings };
   if (payload.steam) state.steam = payload.steam;
   if (payload.meta) state.meta = payload.meta;
+  if (payload.updates) applyUpdateState(payload.updates);
   if (initial) {
     state.fieldDefs = payload.fieldDefs || [];
     state.fieldGroups = payload.fieldGroups || [];
@@ -443,6 +451,7 @@ async function setSetting(patch) {
     if (Object.prototype.hasOwnProperty.call(patch, 'language')) {
       // После смены языка перерисовываем и оболочку, и текущее представление целиком (включая заголовок страницы).
       applyVisuals();
+      applyUpdateState(getUpdateState());
       updateShell();
       navigate(state.route, true);
       if (state.detailId) refreshDetail();
@@ -1944,7 +1953,9 @@ function buildPaletteItems(query) {
   const actions = [
     { id: 'nav-accounts', group: t('Навигация'), icon: 'users', title: t('Аккаунты'), sub: t('Перейти к списку аккаунтов'), run: () => navigate('accounts') },
     { id: 'nav-import', group: t('Навигация'), icon: 'download', title: t('Импорт аккаунтов'), sub: t('Steam, SteamData, maFile, файлы'), run: () => navigate('import') },
+    { id: 'nav-nicks', group: t('Навигация'), icon: 'tag', title: t('Ник-генератор'), sub: t('Ники под вайб аватарки — в твоём стиле'), run: () => navigate('nicks') },
     { id: 'nav-settings', group: t('Навигация'), icon: 'settings', title: t('Настройки'), sub: t('Внешний вид, Steam, трей, хранилище'), run: () => navigate('settings') },
+    { id: 'act-updates', group: t('Действия'), icon: 'arrow-up-circle', title: t('Проверить обновления'), sub: t('Автообновление через GitHub Releases'), run: () => openUpdateModal() },
     { id: 'act-add', group: t('Действия'), icon: 'plus', title: t('Добавить аккаунт'), sub: t('Создать новую запись вручную'), run: () => openAccountModal('create') },
     { id: 'act-customize', group: t('Действия'), icon: 'sparkle', title: t('Кастомизация интерфейса'), sub: t('Цвета, иконки, даты и оформление столбцов'), run: () => openColumnsModal() },
     { id: 'act-refresh', group: t('Действия'), icon: 'refresh', title: t('Обновить данные из Steam'), sub: t('Профили, аватары, VAC Ban и VAC Live'), run: () => refreshProfiles() },
@@ -2116,6 +2127,7 @@ function onGlobalKeyDown(event) {
   }
   if (key !== 'Escape') return;
   if (state.palette.open) { closePalette(); return; }
+  if (isUpdateModalOpen()) { if (!isUpdateBusy()) closeUpdateModal(); return; }
   if (document.getElementById('row-menu')) { hideRowMenu(); return; }
   if (state.confirm) { if (!state.confirm.busy) closeConfirm(); return; }
   if (state.accountForm) { if (!state.accountForm.saving) closeAccountModal(); return; }
@@ -2181,7 +2193,25 @@ function bindShell() {
 /*  Запуск                                                                    */
 /* ========================================================================== */
 
+let updateRefreshFrame = 0;
+
+function onUpdateStateChange(snapshot) {
+  if (snapshot && snapshot.openSettings) {
+    closeUpdateModal(true);
+    navigate('settings');
+    return;
+  }
+  if (!state.ready) return;
+  if (state.route !== 'settings') return;
+  if (updateRefreshFrame) return;
+  updateRefreshFrame = requestAnimationFrame(() => {
+    updateRefreshFrame = 0;
+    if (state.route === 'settings') views.settings.update(ctx);
+  });
+}
+
 async function init() {
+  initUpdateUi({ onChange: onUpdateStateChange });
   bindShell();
   try {
     const data = await api.app.bootstrap();

@@ -67,6 +67,15 @@ const DEFAULT_CUSTOMIZE = Object.freeze({
   tableRowLines: true,
 });
 
+const DEFAULT_NICK_PROFILE = Object.freeze([
+  '2ch',
+  'jane air',
+  'gl0wrm',
+  'Remembered Fragrance',
+  'my mates are died in gates',
+  'eliaNNNN',
+]);
+
 const DEFAULT_SETTINGS = Object.freeze({
   theme: 'light',
   themeColor: '',
@@ -85,6 +94,12 @@ const DEFAULT_SETTINGS = Object.freeze({
   compactRows: false,
   vacDisplay: 'live',
   countryDisplay: 'flag-code',
+  autoUpdateCheck: true,
+  updateFeed: '',
+  skippedUpdateVersion: '',
+  nickFolder: '',
+  nickProfile: [...DEFAULT_NICK_PROFILE],
+  nickFavorites: [],
   columnWidths: {},
   columnOrder: ['steamId', 'email', 'security', 'vac', 'source', 'country'],
   visibleColumns: ['steamId', 'email', 'security', 'vac', 'source'],
@@ -243,9 +258,45 @@ function sanitizeSettings(input, base = DEFAULT_SETTINGS) {
   if (typeof source.steamPath === 'string') result.steamPath = source.steamPath.trim().slice(0, 1024);
   for (const key of [
     'closeToTray', 'minimizeToTray', 'startWithWindows', 'autoCopyGuard',
-    'hideSecurityCard', 'loadSteamAvatars', 'showAvatars', 'showLogin', 'compactRows',
+    'hideSecurityCard', 'loadSteamAvatars', 'showAvatars', 'showLogin', 'compactRows', 'autoUpdateCheck',
   ]) {
     if (typeof source[key] === 'boolean') result[key] = source[key];
+  }
+  if (typeof source.updateFeed === 'string') {
+    const value = source.updateFeed.trim().slice(0, 512);
+    result.updateFeed = /^https?:\/\/\S+$/i.test(value) ? value : '';
+  }
+  if (typeof source.skippedUpdateVersion === 'string') {
+    result.skippedUpdateVersion = source.skippedUpdateVersion.trim().replace(/^v/i, '').slice(0, 32);
+  }
+  if (typeof source.nickFolder === 'string') result.nickFolder = source.nickFolder.trim().slice(0, 1024);
+  if (source.nickProfile !== undefined) {
+    const list = Array.isArray(source.nickProfile) ? source.nickProfile : [];
+    const clean = [];
+    for (const raw of list) {
+      if (typeof raw !== 'string') continue;
+      const value = raw.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 48);
+      if (!value || clean.includes(value)) continue;
+      clean.push(value);
+      if (clean.length >= 48) break;
+    }
+    result.nickProfile = clean;
+  } else {
+    result.nickProfile = [...(base.nickProfile || DEFAULT_NICK_PROFILE)];
+  }
+  if (source.nickFavorites !== undefined) {
+    const list = Array.isArray(source.nickFavorites) ? source.nickFavorites : [];
+    const clean = [];
+    for (const raw of list) {
+      if (typeof raw !== 'string') continue;
+      const value = raw.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 48);
+      if (!value || clean.includes(value)) continue;
+      clean.push(value);
+      if (clean.length >= 300) break;
+    }
+    result.nickFavorites = clean;
+  } else {
+    result.nickFavorites = [...(base.nickFavorites || [])];
   }
   if (typeof source.vacDisplay === 'string' && VAC_DISPLAY.has(source.vacDisplay)) {
     result.vacDisplay = source.vacDisplay;
@@ -741,6 +792,7 @@ function createStore(options = {}) {
 module.exports = {
   DEFAULT_SETTINGS,
   DEFAULT_CUSTOMIZE,
+  DEFAULT_NICK_PROFILE,
   COLUMN_KEYS,
   FILTER_TYPES,
   createStore,

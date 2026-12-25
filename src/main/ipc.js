@@ -197,6 +197,7 @@ function registerIpc(ctx) {
       ...payload,
       fieldDefs: FIELD_DEFS,
       fieldGroups: FIELD_GROUPS,
+      updates: ctx.updater ? ctx.updater.state() : null,
       meta: {
         version: app.getVersion(),
         platform: process.platform,
@@ -236,6 +237,12 @@ function registerIpc(ctx) {
     }
     // Сбрасываем кэш статуса Steam только если он мог измениться.
     if (steamPathChanged) ctx.invalidateSteam?.();
+    if (['autoUpdateCheck', 'updateFeed', 'skippedUpdateVersion'].some((key) => Object.prototype.hasOwnProperty.call(safePatch, key))) {
+      try { ctx.configureUpdater?.(next); } catch { /* ignore */ }
+    }
+    if (Object.prototype.hasOwnProperty.call(safePatch, 'nickFolder')) {
+      try { ctx.nickStudio?.setFolder(next.nickFolder); } catch { /* ignore */ }
+    }
     // Главное окно уже применило новые настройки из ответа IPC — не шлём ему эхо-перерисовку.
     // Трей получает обновление, только если он открыт.
     ctx.broadcastData?.({ skipMain: fromMainWindow });
@@ -652,6 +659,104 @@ function registerIpc(ctx) {
     ctx.broadcastData();
     try { ctx.requestProfiles?.([id]); } catch { /* ignore */ }
     return { detail: toDetail(updated, ctx.getSteamStatus().current), fileName: path.basename(filePath) };
+  });
+
+  /* ---------------------------------- Updates -------------------------------- */
+
+  function requireUpdater() {
+    if (!ctx.updater) {
+      const error = new Error('Модуль обновлений недоступен');
+      error.code = 'NO_UPDATER';
+      throw error;
+    }
+    return ctx.updater;
+  }
+
+  handle('updates:status', () => requireUpdater().state());
+  handle('updates:check', () => requireUpdater().check({ manual: true }));
+  handle('updates:download', () => requireUpdater().download());
+  handle('updates:cancel', () => requireUpdater().cancelDownload());
+  handle('updates:install', () => requireUpdater().install());
+  handle('updates:skip', () => {
+    const state = requireUpdater().skip();
+    if (state.release?.version) store.updateSettings({ skippedUpdateVersion: state.release.version });
+    return state;
+  });
+  handle('updates:unskip', () => {
+    const state = requireUpdater().unskip();
+    store.updateSettings({ skippedUpdateVersion: '' });
+    return state;
+  });
+  handle('updates:open-release', () => requireUpdater().openRelease());
+  handle('updates:open-folder', async () => {
+    const dir = requireUpdater().updatesDir;
+    if (!dir) throw new Error('Папка обновлений недоступна');
+    fs.mkdirSync(dir, { recursive: true });
+    const error = await shell.openPath(dir);
+    if (error) throw new Error(error);
+    return true;
+  });
+
+  /* ------------------------------- Nick studio ------------------------------- */
+
+  function requireStudio() {
+    if (!ctx.nickStudio) {
+      const error = new Error('Ник-генератор недоступен');
+      error.code = 'NO_STUDIO';
+      throw error;
+    }
+    return ctx.nickStudio;
+  }
+
+  handle('nicks:state', () => requireStudio().getState());
+  handle('nicks:page', (_event, payload) => requireStudio().getPage(payload && typeof payload === 'object' ? payload : {}));
+  handle('nicks:generate', (_event, payload) => {
+    const rel = typeof payload?.rel === 'string' ? payload.rel : '';
+    if (!rel) throw new Error('Не указано изображение');
+    return requireStudio().generate(rel, { salt: Number(payload?.salt) || 0 });
+  });
+  handle('nicks:choose-folder', async () => {
+    const result = await dialog.showOpenDialog(requireMainWindow(), {
+      title: 'Выберите папку с аватарками',
+      properties: ['openDirectory'],
+      buttonLabel: 'Выбрать папку',
+    });
+    if (result.canceled || !result.filePaths[0]) return { cancelled: true };
+    const dir = result.filePaths[0];
+    store.updateSettings({ nickFolder: dir });
+    const state = requireStudio().setFolder(dir);
+    return { cancelled: false, state, settings: store.settings };
+  });
+  handle('nicks:set-folder', (_event, dir) => {
+    const value = typeof dir === 'string' ? dir.trim() : '';
+    store.updateSettings({ nickFolder: value });
+    const state = requireStudio().setFolder(value);
+    return { state, settings: store.settings };
+  });
+  handle('nicks:refresh', () => requireStudio().refresh());
+  handle('nicks:open-folder', async () => {
+    const dir = requireStudio().folder;
+    if (!dir || !fs.existsSync(dir)) throw new Error('Папка с аватарками не найдена');
+    const error = await shell.openPath(dir);
+    if (error) throw new Error(error);
+    return true;
+  });
+  handle('nicks:toggle-favorite', (_event, value) => {
+    const nick = String(value ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 48);
+    if (!nick) throw new Error('Пустой ник');
+    const list = Array.isArray(store.settings.nickFavorites) ? [...store.settings.nickFavorites] : [];
+    const index = list.indexOf(nick);
+    if (index >= 0) list.splice(index, 1);
+    else {
+      list.unshift(nick);
+      if (list.length > 300) list.length = 300;
+    }
+    const next = store.updateSettings({ nickFavorites: list });
+    return { favorites: next.nickFavorites, added: index < 0, nick };
+  });
+  handle('nicks:clear-favorites', () => {
+    const next = store.updateSettings({ nickFavorites: [] });
+    return { favorites: next.nickFavorites };
   });
 
   /* ----------------------------------- Tray ---------------------------------- */
